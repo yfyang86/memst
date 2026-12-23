@@ -50,6 +50,8 @@ Environment variables, all optional:
 | `MEMST_FOLD` | `0`: do not fold the session (see below) | on |
 | `MEMST_OFFLOAD_TOKENS` | Tool output over this many tokens is put aside and a preview sent; `0` for never | `2500` |
 | `MEMST_FOLD_AT`, `MEMST_FOLD_URGENT_AT` | Shares of the context window at which the model is reminded to fold: at the start of a turn, and before every request | `0.5`, `0.8` |
+| `MEMST_FOLD_POLICY` | When to remind: `share` (the two shares above), `cost` (when carrying the finished work has cost more than folding it would), `never` | `share` |
+| `MEMST_FOLD_RATES`, `MEMST_FOLD_CAUTION` | For `cost`: the prices of input, cached input and output as `a,b,c` (Pi's own for the model if it has them, else 10,1,50), and how many times its estimated price a fold must have saved | none, `1` |
 
 Use a different `MEMST_OWNER` or `MEMST_STORE` per project if you do not want
 one project's notes in another's sessions.
@@ -135,6 +137,20 @@ The technique is Penro Loop's (Xiangjin Xie, arXiv:2612.27532,
 see `docs/mcp.md`, "Keeping a long session inside its window". Its
 controller, which works out from cache prices when folding pays, is not
 here: the reminder is by share of the window only.
+
+### Whether folding pays
+
+Measured once, with Pi and `deepseek-flash`
+([report](../../benchmarks/results/folding/REPORT.md)): a folded session
+lost no answers, and every detail asked for from folded work was read back
+correctly. It did not cost less. Where cached input is very cheap, as with
+that model, carrying a session of fifty thousand tokens costs less than
+the folds do, so by default the model is reminded to fold only by share of
+the window. `MEMST_FOLD_POLICY=cost` reminds by cost; told that cached
+input is a tenth of input, it came out slightly ahead of not folding in
+one round of three runs. To read a detail back, `recover` with `queries`
+returns the matching lines only; reading back a whole fold costs as much
+as it saved.
 
 ## Tests
 

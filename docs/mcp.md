@@ -493,9 +493,10 @@ client cannot change what its client sends. The calls are made as
 | `context_sync` `{session, messages}` | Takes the host's whole list (`id`, `role`, `text`, `calls`, `result_for`), archives what is new, and returns what to send instead: messages by id, and folds as text |
 | `context_find` `{session, queries?}` | The groups of the current view containing any of the words: what could be folded, with the ids to name |
 | `context_replace` `{session, changes}` | Replaces ranges (`start_id`, `end_id`, `text`, or `text: null` to drop) with summaries |
-| `context_recover` `{session, id, to?, offset?, budget?}` | The originals behind a fold (`f…`), a message or range (`m…`), or an output put aside (`t…`) |
+| `context_recover` `{session, id, to?, offset?, budget?, queries?}` | The originals behind a fold (`f…`), a message or range (`m…`), or an output put aside (`t…`). With `queries`, only the lines containing any of the words, each with its neighbours |
 | `context_offload` `{session, tool?, text, threshold?}` | Puts a tool output aside if it is over the threshold (2,500 tokens by default) and returns a preview |
 | `context_status` `{session}` | Counts, and the tokens archived and shown |
+| `context_advise` `{session, input, window, rates?, caution?}` | Whether folding pays now. Call once per request with the last request's input tokens and the window; `rates` are the prices of input, cached input and output (default 10, 1, 50). Returns `mode` (`none`, `pays`, `urgent`), a `notice` for the model, the range of finished work, and the two amounts compared |
 
 Rules a replace keeps: a range is whole groups (a tool call goes with its
 result); a group still waiting for a result cannot be folded; the user's

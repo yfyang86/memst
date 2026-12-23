@@ -225,3 +225,30 @@ test('settings come from the config entry, then the environment; folding is off 
   assert.equal(settingsFrom({ fold: false }, {}).fold, false);
   assert.deepEqual(hostMessages([{ id: 'a', role: 'system', content: [] }, { id: 'b', role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: KIND, form: 'fold', fold: 'f000001' } }]), [{ id: 'b', role: 'user', text: '', fold: 'f000001' }]);
 });
+
+test('the cost policy reminds once a turn when the finished work has cost more than folding it would; recover by words', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'memst-dsh-'));
+  const dsh = fakeDsh(store, { foldPolicy: 'cost', foldRates: [10, 1, 50], window: 200_000 });
+  const notices = (decision) => decision.messages.filter((m) => m.source?.form === 'notice');
+  await dsh.step([dsh.user('Survey it.')]);
+  // About 7,500 tokens of finished work, one line of which matters later.
+  dsh.assistant(`${'filler line\n'.repeat(2500)}the door code is 4417\n`, [], { inputTokens: 9_000 });
+  // The work pays about 6,900 a request; a fold costs about 44,000: seven requests. A message that enters a
+  // step is archived at the next one, so at the first step of a turn the work of the turn before is not yet
+  // counted as finished, and the first of these turns pays nothing.
+  let turns = 0;
+  let reminded = [];
+  while (!reminded.length && turns < 20) {
+    reminded = notices(await dsh.step([dsh.user(`Next thing ${++turns}.`)]));
+    dsh.assistant('Done.', [], { inputTokens: 9_000 });
+  }
+  assert.equal(turns, 8);
+  assert.match(reminded[0].content[0].text, /^<memst_context>The finished work m\d+\.\.m\d+ \(about \d+K tokens\) has now cost more/);
+  // Within the turn it is not said again.
+  assert.equal(notices(await dsh.step()).length, 0);
+  // A detail is read back by its words, not by reading everything.
+  const where = (await dsh.run('context_fold', { action: 'find', queries: ['door code'] })).match(/^m\d+/)[0];
+  const found = await dsh.run('context_fold', { action: 'recover', id: where, queries: ['door code'] });
+  assert.match(found, /the door code is 4417/);
+  assert.ok(found.length < 300, found);
+});

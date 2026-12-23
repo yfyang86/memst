@@ -606,10 +606,29 @@ dsh 0.3.0-rc.4 and `deepseek-flash` passes
 session log to DeepSeek with model requests by default, which includes
 what a plugin writes to the session; the README says how to turn it off.
 
-**29. When to fold, and whether it pays.** A simple trigger (a share of
-the window) against Penro Loop's cache-economic policy, on long sessions,
-with criteria fixed beforehand: cost and task success with folding on and
-off, and whether what was folded is recovered when it is needed.
+**29. When to fold, and whether it pays** *(done)*. The engine can say
+when folding pays (`context_advise`): finished work pays rent on every
+request, a fold has a price, and a fold is advised when the rent paid
+reaches the price. That is the core of Penro Loop's controller without
+its learned estimates; both plugins take it as `MEMST_FOLD_POLICY=cost`.
+`benchmarks/folding` compared no folding, the share-of-window reminder
+and the cost policy at two price lists, criteria committed first
+([report](../benchmarks/results/folding/REPORT.md)). Nothing was lost:
+every arm answered 18 of 18 questions in both rounds, and every question
+answered from the archive (33 over both rounds) was answered right. It
+did not pay: at the prices listed for the model, where cached input is a
+fiftieth of input, every folding arm cost more than not folding, so the
+default reminder stays the share of the window. The first round showed
+the model reading back whole folds; `recover` now takes words and returns
+only the lines with them, after which, in a second round, the cost policy
+told that cached input is a tenth of input cost 0.93 of not folding.
+
+Not done, and next if this is taken further: the policy's price of a fold
+leaves out the expected cost of reading folded work back and the chance
+that the session ends before a fold has paid, both of which Penro Loop
+estimates during the session; sessions several times longer are needed to
+test them; and a session that does not fit its window without folding
+has not been measured at all.
 
 ## Future work
 

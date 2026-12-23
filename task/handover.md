@@ -44,7 +44,7 @@ Where to read more: `docs/ROADMAP.md` (what each sprint did, in detail),
 | 26 | A session that fits its window: archive and folds | Done: Penro Loop's technique on MemSt's storage; hosts call it, forgetting reaches it |
 | 27 | The Pi plugin folds | Done: `context_fold` in Pi, tool output put aside, reminder by share of the window; one live session passes |
 | 28 | The dsh plugin | Done: `integrations/dsh`, memory and folding in DeepSeek Harness, no web client; one live session passes |
-| 29 | When to fold, and whether it pays | Planned |
+| 29 | When to fold, and whether it pays | Done: `context_advise` and `MEMST_FOLD_POLICY=cost`; `benchmarks/folding`, two rounds. Nothing lost (18 of 18 in every arm); folding did not pay at the model's listed prices, so the default stays the share of the window; `recover` by words added after round 1 |
 
 Future work, not scheduled: **a second client**. Everything was tested with
 Pi and with a plain MCP client we wrote. A client written by someone else

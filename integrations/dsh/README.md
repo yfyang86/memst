@@ -59,6 +59,8 @@ wins. All are optional.
 | `fold` | `MEMST_FOLD` | Fold the session (below) | on |
 | `offloadTokens` | `MEMST_OFFLOAD_TOKENS` | Tool output over this many tokens is put aside; `0` for never | `2500` |
 | `foldAt`, `foldUrgentAt` | `MEMST_FOLD_AT`, `MEMST_FOLD_URGENT_AT` | Shares of the window at which the model is reminded to fold | `0.5`, `0.8` |
+| `foldPolicy` | `MEMST_FOLD_POLICY` | When to remind: `share`, `cost` (when carrying the finished work has cost more than folding it would), `never` | `share` |
+| `foldRates`, `foldCaution` | `MEMST_FOLD_RATES`, `MEMST_FOLD_CAUTION` | For `cost`: the prices of input, cached input and output (`a,b,c`; default 10,1,50), and how many times its estimated price a fold must have saved | none, `1` |
 | `window` | `MEMST_WINDOW` | The window to measure those shares against, in tokens, when it should not be the model's own | the model's |
 
 `window` matters with a model whose window is very large: half of a
@@ -126,6 +128,20 @@ reminder. Set it to the size you want the session kept within.
   turns go through untouched. The store keeps everything.
 - Folding is off when memory is read-only and when no transcript is kept,
   since the archive is a record of what was said.
+
+### Whether folding pays
+
+Measured once, with the Pi plugin (not this one) and `deepseek-flash`
+([report](../../benchmarks/results/folding/REPORT.md)): a folded session
+lost no answers, and every detail asked for from folded work was read back
+correctly. It did not cost less. Where cached input is very cheap, as with
+that model, carrying a session of fifty thousand tokens costs less than
+the folds do, so by default the model is reminded to fold only by share of
+the window. `foldPolicy: cost` reminds by cost; told that cached
+input is a tenth of input, it came out slightly ahead of not folding in
+one round of three runs. To read a detail back, `recover` with `queries`
+returns the matching lines only; reading back a whole fold costs as much
+as it saved.
 
 ## Tests
 
