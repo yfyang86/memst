@@ -1,8 +1,13 @@
 name: Release
 
-# Builds the `memst` program for Linux and macOS. On a tag `v*` the archives
-# are attached to a GitHub release; run by hand, they are kept as artifacts
-# of the run only.
+# Builds the `memst` program for Linux x86-64. On a tag `v*` the archive is
+# attached to a GitHub release; run by hand, it is kept as an artifact of the
+# run only.
+#
+# There is no macOS build. It was in the matrix for 1.2.0 and its job was
+# cancelled before it started, twice, which also marked each run as
+# cancelled. On a Mac, build it there: cargo build --release -p memst-cli.
+# To add a target back, add an entry to the matrix.
 on:
   push:
     tags: ['v*']
@@ -26,8 +31,6 @@ jobs:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-          - os: macos-14
-            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

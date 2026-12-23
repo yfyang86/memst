@@ -191,9 +191,16 @@ git tag -a v1.2.0 -m "MemSt 1.2.0" && git push origin v1.2.0
 ```
 
 The tag starts `.github/workflows/release.yml`, which builds `memst` for
-Linux x86-64 and macOS arm64 and attaches the archives to a GitHub release
+Linux x86-64 and attaches the archive to a GitHub release
 of that name. `memst --version` and `memst.__version__` report the
 workspace version.
+
+1.2.0 is released: the tag is on `main` and the release holds the Linux
+archive and its checksum. The workflow had a macOS target as well; its job
+was cancelled before it started on both runs (the hand-started one and the
+tag's), so the release has no Mac binary and both runs show as cancelled.
+The target has been removed. On a Mac, build with
+`cargo build --release -p memst-cli`.
 
 ## Runs that were yours
 
