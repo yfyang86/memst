@@ -395,8 +395,8 @@ impl MemoryService {
     }
 
     /// The originals behind a fold, a message or an offloaded output.
-    pub fn context_recover(&self, session: &str, id: &str, to: Option<&str>, offset: usize, budget: usize) -> Result<(String, usize), Refusal> {
-        self.context(session)?.recover(id, to, offset, budget.clamp(50, 50_000), &self.transcript_reader(session)).map_err(Refusal::Invalid)
+    pub fn context_recover(&self, session: &str, id: &str, to: Option<&str>, offset: usize, budget: usize, queries: &[String]) -> Result<(String, usize), Refusal> {
+        self.context(session)?.recover(id, to, offset, budget.clamp(50, 50_000), queries, &self.transcript_reader(session)).map_err(Refusal::Invalid)
     }
 
     /// Put a large tool output aside, if it is over `threshold` tokens.

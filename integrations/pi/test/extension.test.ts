@@ -315,3 +315,23 @@ test("folding can be switched off, and a reminder is attached only when the wind
 	assert.match((await on.fire("context", { messages: history })).messages[3].content[0].text, /urgent="true"/);
 	assert.deepEqual(history.length, 3, "the reminder is not stored");
 });
+
+test("the cost policy reminds when the finished work has cost more than folding it would", async () => {
+	const store = mkdtempSync(join(tmpdir(), "memst-pi-"));
+	const host = await session(store, { foldPolicy: "cost", foldRates: [10, 1, 50] });
+	const usage = { tokens: 9_000, contextWindow: 200_000 };
+	(host.ctx as any).getContextUsage = () => usage;
+	// About 7,500 tokens of finished work, then a new request.
+	const history = [user("Survey it."), assistant("x".repeat(30_000)), user("Now the next thing.")];
+	await host.fire("before_agent_start", { systemPrompt: "You are Pi." });
+	let requests = 0;
+	let sent = await host.fire("context", { messages: history });
+	for (requests = 1; sent.messages.length === 3 && requests < 20; requests++) sent = await host.fire("context", { messages: history });
+	// A fold here costs about 9,000 (the request) + 50 x 600 (the summary) + 9 x 600 (the rewrite); the work pays about 6,900 a request.
+	assert.equal(requests, 7);
+	assert.match(sent.messages[3].content[0].text, /^<memst_context>The finished work m000001\.\.m000002 \(about 8K tokens\) has now cost more/);
+	// Not reminding at all is a setting too.
+	const quiet = await session(store, { foldPolicy: "never" });
+	(quiet.ctx as any).getContextUsage = () => ({ tokens: 95_000, contextWindow: 100_000 });
+	assert.equal((await quiet.fire("context", { messages: history })).messages.length, 3);
+});

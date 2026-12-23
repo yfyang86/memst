@@ -504,15 +504,15 @@ export default function memst(pi: ExtensionAPI, settings: Settings = settingsFro
 			name: "context_fold",
 			label: "Fold the conversation",
 			description:
-				"Keep this session inside the context window. action \"find\": list finished stretches of the conversation with their ids, optionally only those containing some words. action \"replace\": put a summary in place of ranges of them (or null to drop a range); a tool call goes with its result, and the user's latest message stays. action \"recover\": read the originals behind a fold (f...), a message (m...) or a tool output that was put aside (t...). Folding loses nothing; recover brings it back.",
+				"Keep this session inside the context window. action \"find\": list finished stretches of the conversation with their ids, optionally only those containing some words. action \"replace\": put a summary in place of ranges of them (or null to drop a range); a tool call goes with its result, and the user's latest message stays. action \"recover\": read the originals behind a fold (f...), a message (m...) or a tool output that was put aside (t...). To look up a detail, give queries with it: only the lines containing those words come back, which costs little. Without queries everything behind the id comes back, which for a fold is as much as was folded away. Folding loses nothing.",
 			parameters: Type.Object({
 				action: Type.String({ description: "find, replace or recover" }),
-				queries: Type.Optional(Type.Array(Type.String(), { maxItems: 8, description: "find: words to look for; leave out to list everything" })),
+				queries: Type.Optional(Type.Array(Type.String(), { maxItems: 8, description: "find: words to look for; leave out to list everything. recover: return only the lines containing any of these words" })),
 				changes: Type.Optional(Type.Array(range, { minItems: 1, description: "replace: the ranges and their summaries" })),
 				id: Type.Optional(Type.String({ description: "recover: the id of a fold, a message or an output put aside" })),
 				to: Type.Optional(Type.String({ description: "recover: the last message of a range, when id is a message" })),
 				offset: Type.Optional(Type.Integer({ minimum: 0, description: "recover: characters to skip, to read further in" })),
-				budget: Type.Optional(Type.Integer({ minimum: 50, maximum: 50000, description: "recover: most tokens to return (default 2000)" })),
+				budget: Type.Optional(Type.Integer({ minimum: 50, maximum: 8000, description: "recover: most tokens to return (default 2000); read further in with offset" })),
 			}),
 			promptSnippet: "Fold finished work into a summary, or read folded work back",
 			executionMode: "sequential",
@@ -532,7 +532,8 @@ export default function memst(pi: ExtensionAPI, settings: Settings = settingsFro
 				} else if (params.action === "recover") {
 					if (!params.id) throw new Error("recover needs an id");
 					const args: Record<string, unknown> = { id: params.id };
-					for (const key of ["to", "offset", "budget"]) if (params[key] !== undefined) args[key] = params[key];
+					for (const key of ["to", "offset", "budget", "queries"]) if (params[key] !== undefined && params[key] !== null) args[key] = params[key];
+					if (args.budget !== undefined) args.budget = Math.min(Number(args.budget), 8000);
 					const { text: found, total_chars } = await context("context_recover", args);
 					const end = (params.offset ?? 0) + [...found].length;
 					out = end < total_chars ? `${found}\n[... ${total_chars - end} more characters; recover again with offset ${end} ...]` : found;

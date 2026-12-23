@@ -86,3 +86,19 @@ decisions may summarise worse or better. The questions come straight after
 the work, in the same session. The session is about fifty thousand tokens
 unfolded, far inside the model's real window, so this is about cost and
 recall, not about a session that would otherwise not fit.
+
+## A second round
+
+The first round (runs 0 to 2, `benchmarks/results/folding/round1.json`)
+failed criterion 3, and its record of requests showed one reason: asked
+for a detail of folded work, the model recovered whole folds, most often
+with the largest budget the tool allowed, and so paid again, at the full
+input price, for what folding had saved. After that round, and because of
+it, `recover` was given `queries` (only the lines containing some words
+come back), the tool's largest budget was lowered from 50,000 tokens to
+8,000, and the tool's description says so. Nothing else was changed.
+
+The second round is the same four arms and the same criteria on new files
+(runs 3 to 5, `--first-run 3`). It is reported beside the first, not in
+place of it: a change made after seeing results and then measured again
+is weaker evidence than a first measurement, and is labelled as such.

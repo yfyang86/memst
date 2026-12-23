@@ -97,16 +97,18 @@ fn a_finished_stretch_is_folded_and_its_originals_stay_readable() {
     assert!(stats.shown_tokens < stats.archived_tokens);
 
     // Nothing is lost: the originals are read back, in order, tool output and all.
-    let (originals, total) = memory.context_recover("s1", "f000001", None, 0, 4000).unwrap();
+    let (originals, total) = memory.context_recover("s1", "f000001", None, 0, 4000, &[]).unwrap();
     assert!(originals.starts_with("[m000001 ") && total == originals.chars().count());
     let place = |needle: &str| originals.find(needle).unwrap_or_else(|| panic!("missing {needle:?}"));
     assert!(place("Find out why the nightly export fails.") < place("tail -n 50 export.log"));
     assert!(place("connection refused to db-replica-7:5432") < place("replica: db-replica-9"));
     // In parts, and one message or a range by itself.
-    let (part, _) = memory.context_recover("s1", "f000001", None, 40, 50).unwrap();
+    let (found, _) = memory.context_recover("s1", "f000001", None, 0, 4000, &["retry failed".to_string()]).unwrap();
+    assert!(found.contains("retry failed") && found.matches("[m0").count() == 1, "{found}");
+    let (part, _) = memory.context_recover("s1", "f000001", None, 40, 50, &[]).unwrap();
     assert_eq!(part.chars().count(), 200);
-    assert!(memory.context_recover("s1", "m000003", None, 0, 500).unwrap().0.contains("retry failed"));
-    assert!(memory.context_recover("s1", "m000006", Some("m000007"), 0, 500).unwrap().0.contains("infra/hosts.yml"));
+    assert!(memory.context_recover("s1", "m000003", None, 0, 500, &[]).unwrap().0.contains("retry failed"));
+    assert!(memory.context_recover("s1", "m000006", Some("m000007"), 0, 500, &[]).unwrap().0.contains("infra/hosts.yml"));
 
     // The work goes on, and a later fold can take the first one in.
     let mut history = history;
@@ -115,7 +117,7 @@ fn a_finished_stretch_is_folded_and_its_originals_stay_readable() {
     assert_eq!(ids(&memory.context_sync("s1", &history).unwrap()), ["f000001", "m000009", "m000010", "m000011"]);
     memory.context_replace("s1", &[change("f000001", "m000010", "Export fixed: export.yml now points at db-replica-9:6432.")]).unwrap();
     assert_eq!(ids(&memory.context_sync("s1", &history).unwrap()), ["f000002", "m000011"]);
-    let (all, _) = memory.context_recover("s1", "f000002", None, 0, 4000).unwrap();
+    let (all, _) = memory.context_recover("s1", "f000002", None, 0, 4000, &[]).unwrap();
     assert!(all.contains("connection refused") && all.contains("I changed export.yml"), "a fold of a fold still reaches the originals");
 
     // A stretch can be dropped without a summary; it is still in the archive.
@@ -125,7 +127,7 @@ fn a_finished_stretch_is_folded_and_its_originals_stay_readable() {
     memory.context_sync("s1", &history).unwrap();
     memory.context_replace("s1", &[Change { start_id: "m000012".to_string(), end_id: Some("m000013".to_string()), text: None }]).unwrap();
     assert_eq!(ids(&memory.context_sync("s1", &history).unwrap()), ["f000002", "m000011", "m000014"]);
-    assert!(memory.context_recover("s1", "m000013", None, 0, 100).unwrap().0.contains("billing.csv"));
+    assert!(memory.context_recover("s1", "m000013", None, 0, 100, &[]).unwrap().0.contains("billing.csv"));
 }
 
 #[test]
@@ -154,15 +156,20 @@ fn a_large_tool_output_is_put_aside_and_read_back() {
     assert!(put.preview.starts_with("row 1: value 7") && put.preview.contains("recover t000001") && put.preview.contains("row 600: value 4200"));
     assert!(put.saved_tokens > 1500 && !put.preview.contains("row 300:"));
     // Read back whole, or from somewhere in the middle.
-    let (whole, total) = memory.context_recover("s1", "t000001", None, 0, 50_000).unwrap();
+    let (whole, total) = memory.context_recover("s1", "t000001", None, 0, 50_000, &[]).unwrap();
     assert_eq!((whole.as_str(), total), (output.as_str(), output.chars().count()));
     let middle = output.find("row 300:").unwrap();
-    assert!(memory.context_recover("s1", "t000001", None, middle, 20).unwrap().0.starts_with("row 300: value 2100"));
-    assert!(memory.context_recover("s1", "t000009", None, 0, 100).is_err());
+    assert!(memory.context_recover("s1", "t000001", None, middle, 20, &[]).unwrap().0.starts_with("row 300: value 2100"));
+    // Or only the lines with some words in them, each with its neighbours.
+    let (lines, total) = memory.context_recover("s1", "t000001", None, 0, 2000, &["value 2100".to_string(), "ROW 451:".to_string()]).unwrap();
+    assert_eq!(lines, "[...]\nrow 299: value 2093\nrow 300: value 2100\nrow 301: value 2107\n[...]\nrow 450: value 3150\nrow 451: value 3157\nrow 452: value 3164\n[...]\n");
+    assert_eq!(total, lines.chars().count());
+    assert_eq!(memory.context_recover("s1", "t000001", None, 0, 2000, &["no such thing".to_string()]).unwrap(), ("(none of these words occur in t000001)".to_string(), 0));
+    assert!(memory.context_recover("s1", "t000009", None, 0, 100, &[]).is_err());
     // Forgetting reaches it in a session where nothing else was archived.
     memory.forget_said(&["row 300:".to_string()]).unwrap();
-    assert_eq!(memory.context_recover("s1", "t000001", None, 0, 100).unwrap().0, REMOVED);
-    assert!(memory.context_recover("s1", "t../../x", None, 0, 100).is_err());
+    assert_eq!(memory.context_recover("s1", "t000001", None, 0, 100, &[]).unwrap().0, REMOVED);
+    assert!(memory.context_recover("s1", "t../../x", None, 0, 100, &[]).is_err());
     assert_eq!(memory.context_stats("s1").unwrap().offloaded, 1);
 }
 
@@ -192,9 +199,9 @@ fn forgetting_reaches_the_archive_the_summaries_and_what_was_put_aside() {
     let items = memory.context_sync("s1", &history).unwrap();
     let Item::Fold { text, .. } = &items[0] else { panic!("expected a fold") };
     assert!(text.contains(REMOVED));
-    let (originals, _) = memory.context_recover("s1", "f000001", None, 0, 4000).unwrap();
+    let (originals, _) = memory.context_recover("s1", "f000001", None, 0, 4000, &[]).unwrap();
     assert!(originals.matches(REMOVED).count() >= 4 && originals.contains("[m000002 "));
-    assert_eq!(memory.context_recover("s1", "t000001", None, 0, 100).unwrap().0, REMOVED);
+    assert_eq!(memory.context_recover("s1", "t000001", None, 0, 100, &[]).unwrap().0, REMOVED);
 
     // For the rest of the session a tool that repeats it is not archived, or put aside.
     let mut history = history;
@@ -233,7 +240,7 @@ fn a_host_that_keeps_folds_in_its_own_log_sends_them_back() {
     let hosted = vec![fold("f000002"), history[8].clone()];
     let items = memory.context_sync("s1", &hosted).unwrap();
     assert_eq!(ids(&items), ["f000002", "m000009"]);
-    let (originals, _) = memory.context_recover("s1", "f000002", None, 0, 4000).unwrap();
+    let (originals, _) = memory.context_recover("s1", "f000002", None, 0, 4000, &[]).unwrap();
     assert!(originals.contains("Find out why the nightly export fails.") && originals.contains("replica: db-replica-9"));
     // A host that still has the earlier fold in its list is shown the later one, once.
     let stale = vec![fold("f000001"), fold("f000002"), history[8].clone()];

@@ -251,6 +251,53 @@ const REPLY_AFTER_FOLD: f64 = 600.0;
 /// A fold has to earn its price back within this many requests.
 const PAYBACK_REQUESTS: f64 = 30.0;
 
+/// The lines of a text that contain any of the words, each with the line
+/// before and after it, and a mark where lines were left out. `None` if no
+/// line does.
+fn lines_with(text: &str, words: &[String]) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut keep = vec![false; lines.len()];
+    let mut any = false;
+    for (n, line) in lines.iter().enumerate() {
+        let lowered = line.to_lowercase();
+        if words.iter().any(|w| lowered.contains(w)) {
+            any = true;
+            for near in n.saturating_sub(1)..=(n + 1).min(lines.len() - 1) {
+                keep[near] = true;
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    let mut out = String::new();
+    let mut gap = false;
+    for (n, line) in lines.iter().enumerate() {
+        if keep[n] {
+            if gap {
+                out.push_str("[...]\n");
+            }
+            gap = false;
+            // A line can be very long (a minified file); the part around the first word is enough.
+            if line.chars().count() > 600 {
+                let lowered = line.to_lowercase();
+                let at = words.iter().filter_map(|w| lowered.find(w.as_str())).min().unwrap_or(0);
+                let from = lowered[..at].chars().count().saturating_sub(200);
+                out.push_str(&format!("[...]{}[...]\n", line.chars().skip(from).take(600).collect::<String>()));
+            } else {
+                out.push_str(line);
+                out.push('\n');
+            }
+        } else {
+            gap = true;
+        }
+    }
+    if gap {
+        out.push_str("[...]\n");
+    }
+    Some(out)
+}
+
 /// About how many tokens a text takes. A quarter of its characters, which
 /// is near enough for deciding what to fold.
 pub fn tokens_of(text: &str) -> usize {
@@ -589,14 +636,20 @@ impl Context {
     /// For a range of messages give `to` as well. The text is returned from
     /// `offset` characters in, at most `budget` tokens of it, with how many
     /// characters there are in all.
-    pub fn recover(&self, id: &str, to: Option<&str>, offset: usize, budget: usize, transcript: &dyn Fn(usize) -> Option<String>) -> Result<(String, usize), Fault> {
+    pub fn recover(&self, id: &str, to: Option<&str>, offset: usize, budget: usize, queries: &[String], transcript: &dyn Fn(usize) -> Option<String>) -> Result<(String, usize), Fault> {
+        let wanted_words: Vec<String> = queries.iter().map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty()).collect();
         let whole = if id.starts_with('t') {
             let safe = id.len() == 7 && id[1..].chars().all(|c| c.is_ascii_digit());
             let path = self.dir.join("tool-out").join(format!("{id}.txt"));
             if !safe || !path.exists() {
                 return Err(format!("there is no offloaded output {id}"));
             }
-            fs::read_to_string(path).map_err(|e| e.to_string())?
+            let whole = fs::read_to_string(path).map_err(|e| e.to_string())?;
+            match lines_with(&whole, &wanted_words) {
+                Some(lines) if !wanted_words.is_empty() => lines,
+                None if !wanted_words.is_empty() => String::new(),
+                _ => whole,
+            }
         } else {
             let log = self.log();
             let folds = self.folds();
@@ -617,23 +670,34 @@ impl Context {
             let wanted: HashSet<&str> = wanted.iter().map(String::as_str).collect();
             let mut out = String::new();
             for entry in log.iter().filter(|e| wanted.contains(e.id.as_str())) {
+                let start = out.len();
                 out.push_str(&format!("[{} {} {}]", entry.id, entry.at.to_rfc3339_opts(SecondsFormat::Secs, true), entry.role));
                 if let Some(call) = &entry.result_for {
                     out.push_str(&format!(" result of {call}"));
                 }
                 out.push('\n');
-                let text = self.text_of(entry, transcript);
+                let mut text = self.text_of(entry, transcript);
                 if !text.is_empty() {
-                    out.push_str(&text);
-                    out.push('\n');
+                    text.push('\n');
                 }
                 for call in &entry.calls {
-                    out.push_str(&format!("call {} {} {}\n", call.id, call.name, call.arguments));
+                    text.push_str(&format!("call {} {} {}\n", call.id, call.name, call.arguments));
+                }
+                if wanted_words.is_empty() {
+                    out.push_str(&text);
+                } else if let Some(lines) = lines_with(&text, &wanted_words) {
+                    out.push_str(&lines);
+                } else {
+                    out.truncate(start); // nothing of this message was asked for
+                    continue;
                 }
                 out.push('\n');
             }
             out
         };
+        if whole.is_empty() && !wanted_words.is_empty() {
+            return Ok((format!("(none of these words occur in {id})"), 0));
+        }
         let total = whole.chars().count();
         let part: String = whole.chars().skip(offset).take(budget.max(1) * 4).collect();
         Ok((part, total))

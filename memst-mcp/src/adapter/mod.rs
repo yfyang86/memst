@@ -465,7 +465,7 @@ impl McpAdapter {
             }
             "context_recover" => {
                 let (text, total) = service
-                    .context_recover(args.text("session")?, args.text("id")?, args.optional_text("to")?, args.integer("offset", 0)?, args.integer("budget", 2000)?)
+                    .context_recover(args.text("session")?, args.text("id")?, args.optional_text("to")?, args.integer("offset", 0)?, args.integer("budget", 2000)?, &if args.0.contains_key("queries") { args.strings("queries")? } else { Vec::new() })
                     .map_err(refused)?;
                 Ok(json!({ "text": text, "total_chars": total }).to_string())
             }
@@ -512,7 +512,7 @@ fn host_call_schema(name: &str) -> Option<Value> {
         "context_sync" => (&["session", "messages"], &["session", "messages"]),
         "context_find" => (&["session", "queries"], &["session"]),
         "context_replace" => (&["session", "changes"], &["session", "changes"]),
-        "context_recover" => (&["session", "id", "to", "offset", "budget"], &["session", "id"]),
+        "context_recover" => (&["session", "id", "to", "offset", "budget", "queries"], &["session", "id"]),
         "context_offload" => (&["session", "tool", "text", "threshold"], &["session", "text"]),
         "context_status" => (&["session"], &["session"]),
         "context_advise" => (&["session", "input", "window", "rates", "caution"], &["session", "input", "window"]),

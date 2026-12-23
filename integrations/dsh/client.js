@@ -40,9 +40,19 @@ export function settingsFrom(config = {}, env = process.env) {
     offloadTokens: number(pick('offloadTokens', 'MEMST_OFFLOAD_TOKENS'), 2500, 0, 1_000_000),
     foldAt: number(pick('foldAt', 'MEMST_FOLD_AT'), 0.5, 0.01, 1),
     foldUrgentAt: number(pick('foldUrgentAt', 'MEMST_FOLD_URGENT_AT'), 0.8, 0.01, 1),
+    // When to remind: 'share' of the window, 'cost' (carrying the finished work has cost more than folding it would), 'never'.
+    foldPolicy: ['cost', 'never'].includes(String(pick('foldPolicy', 'MEMST_FOLD_POLICY'))) ? String(pick('foldPolicy', 'MEMST_FOLD_POLICY')) : 'share',
+    // For 'cost': the prices of input, cached input and output, as three numbers or "a,b,c".
+    foldRates: rates(pick('foldRates', 'MEMST_FOLD_RATES')),
+    foldCaution: number(pick('foldCaution', 'MEMST_FOLD_CAUTION'), 1, 0.1, 100),
     // The window to measure against, when it is not the model's own (0: the model's).
     window: number(pick('window', 'MEMST_WINDOW'), 0, 0, 100_000_000),
   };
+}
+
+function rates(value) {
+  const parts = (Array.isArray(value) ? value : String(value ?? '').split(',')).map(Number);
+  return parts.length === 3 && parts.every((n) => Number.isFinite(n) && n >= 0) && parts[1] > 0 && parts[0] >= parts[1] ? parts : undefined;
 }
 
 export class MemstClient {

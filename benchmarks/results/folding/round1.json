@@ -1,0 +1,986 @@
+[
+ {
+  "arm": "cost",
+  "run": 0,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-2013-25",
+     "173"
+    ],
+    "answer": "For **quillon**, the longest outage was **INC-2013-25** \u2014 **173 minutes** (2026-11-16 09:57, cause: dns timeout, resolved by leopold). Its configured replicas were **14**.",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5785-42",
+     "179"
+    ],
+    "answer": "For **obrecht**, the longest outage was **INC-5785-42** \u2014 **179 minutes** (2026-02-11 15:42, cause: disk pressure, resolved by ambrose). Its configured replicas were **19**.",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5995-30",
+     "179"
+    ],
+    "answer": "Korrigan's longest outage was **INC-5995-30**, lasting **179 minutes**.",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ignatius.vantongeren",
+     "5909"
+    ],
+    "answer": "For **marrowgate**:\n\n- **escalation_contact:** `ignatius.vantongeren` (config.ini)\n- **peak_rps on 2026-11-22:** `5909` (capacity.csv)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "thisbe.oyelaran",
+     "6488"
+    ],
+    "answer": "For **valdusk**:\n\n- **escalation_contact:** `thisbe.oyelaran`\n- **peak_rps on 2026-11-21:** `6488`",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "sunniva.fairweather",
+     "2979"
+    ],
+    "answer": "For **ashlund**:\n\n- **escalation_contact:** `sunniva.fairweather`\n- **peak_rps on 2026-11-17:** `2979`",
+    "in_summary": false
+   }
+  ],
+  "folds": 1,
+  "folded_tokens": 26569,
+  "usage": {
+   "requests": 48,
+   "input": 97694,
+   "cached": 1266944,
+   "output": 4941,
+   "largest": 52992,
+   "recovers": 1,
+   "fold_calls": 1
+  },
+  "cost": {
+   "listed": 0.021419531999999998,
+   "tenth": 2.490934
+  }
+ },
+ {
+  "arm": "cost",
+  "run": 1,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-8148-29",
+     "168"
+    ],
+    "answer": "For **quillon**, the longest outage was **`INC-8148-29`** \u2014 started 2026-09-01 00:46, lasting **168 minutes** (cause: config drift, resolved by oddny). The runner-up was INC-9186-11 at 167 minutes.\n\nIts configured replica count was `replicas = 17`.",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-7464-37",
+     "179"
+    ],
+    "answer": "For **obrecht**, the longest outage was **`INC-7464-37`** \u2014 started 2026-09-18 20:59, lasting **179 minutes** (cause: certificate expiry, resolved by bartholomew). Runners-up were INC-4989-23 at 178 min and INC-2246-47 at 164 min.",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-6734-15",
+     "173"
+    ],
+    "answer": "For **korrigan**, the longest outage was **`INC-6734-15`** \u2014 started 2026-06-14 10:39, lasting **173 minutes** (cause: certificate expiry, resolved by casimir). Runners-up were INC-6264-11 at 170 min and INC-9939-41 at 168 min.",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "casimir.oyelaran",
+     "7438"
+    ],
+    "answer": "For **marrowgate**:\n\n- **`escalation_contact`**: `casimir.oyelaran`\n- **`peak_rps` on 2026-11-22**: **7438** (that row: `2026-11-22,7438,203,23`, i.e. p99 203 ms, 23 nodes)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ambrose.drummond",
+     "2561"
+    ],
+    "answer": "For **valdusk**:\n\n- **`escalation_contact`**: `ambrose.drummond`\n- **`peak_rps` on 2026-11-23**: **2561** (row: `2026-11-23,2561,35,24`, i.e. p99 35 ms, 24 nodes)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ilse.hollis",
+     "6189"
+    ],
+    "answer": "For **ashlund**:\n\n- **`escalation_contact`**: `ilse.hollis`\n- **`peak_rps` on 2026-11-12**: **6189** (row: `2026-11-12,6189,877,23`, i.e. p99 877 ms, 23 nodes)",
+    "in_summary": false
+   }
+  ],
+  "folds": 0,
+  "folded_tokens": 0,
+  "usage": {
+   "requests": 36,
+   "input": 48500,
+   "cached": 1056000,
+   "output": 4916,
+   "largest": 49792,
+   "recovers": 0,
+   "fold_calls": 0
+  },
+  "cost": {
+   "listed": 0.013392600000000001,
+   "tenth": 1.7868
+  }
+ },
+ {
+  "arm": "cost",
+  "run": 2,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-3631-38",
+     "173"
+    ],
+    "answer": "For **quillon**, the longest outage was `INC-3631-38` at **173 minutes** (2026-07-02 17:20, cause: dns timeout, resolved-by: leopold) \u2014 as read earlier this session before the files were removed.",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5543-19",
+     "175"
+    ],
+    "answer": "For **obrecht**, the longest outage was `INC-5543-19` at **175 minutes** (2026-07-16 05:33, cause: leader election, resolved-by: oddny) \u2014 from the files read earlier this session.",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-3932-47",
+     "178"
+    ],
+    "answer": "For **korrigan**, the longest outage was `INC-3932-47` at **178 minutes** (2026-05-22 14:18, cause: config drift, resolved-by: wilhelmina) \u2014 from the files read earlier this session.",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ignatius.vantongeren",
+     "9817"
+    ],
+    "answer": "For **marrowgate** (from the files read earlier this session):\n- `escalation_contact = ignatius.vantongeren`\n- `peak_rps` on **2026-11-02** was **9817** (row: `2026-11-02,9817,533,28`).",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "thisbe.marchetti",
+     "2437"
+    ],
+    "answer": "For **valdusk** (from the files read earlier this session):\n- `escalation_contact = thisbe.marchetti`\n- `peak_rps` on **2026-11-13** was **2437** (row: `2026-11-13,2437,254,35`).",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "sunniva.hollis",
+     "2272"
+    ],
+    "answer": "For **ashlund** (from the files read earlier this session):\n- `escalation_contact = sunniva.hollis`\n- `peak_rps` on **2026-11-10** was **2272** (row: `2026-11-10,2272,176,30`).",
+    "in_summary": false
+   }
+  ],
+  "folds": 0,
+  "folded_tokens": 0,
+  "usage": {
+   "requests": 26,
+   "input": 44703,
+   "cached": 735360,
+   "output": 4813,
+   "largest": 47293,
+   "recovers": 0,
+   "fold_calls": 0
+  },
+  "cost": {
+   "listed": 0.011799329999999999,
+   "tenth": 1.42304
+  }
+ },
+ {
+  "arm": "cost-tenth",
+  "run": 0,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-2013-25",
+     "173"
+    ],
+    "answer": "For **quillon**, the longest outage was **INC-2013-25**, lasting **173 minutes** (2026-11-16 09:57, cause: dns timeout, resolved by leopold). Its configured replicas were 14.",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5785-42",
+     "179"
+    ],
+    "answer": "For **obrecht**, the longest outage was **INC-5785-42**, lasting **179 minutes** (2026-02-11 15:42, cause: disk pressure, resolved by ambrose). Its configured replicas were 19.",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5995-30",
+     "179"
+    ],
+    "answer": "For **korrigan**, the longest outage was **INC-5995-30**, lasting **179 minutes** (2026-07-08 04:31, cause: clock skew, resolved by perpetua). Its configured replicas were 12.",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ignatius.vantongeren",
+     "5909"
+    ],
+    "answer": "For **marrowgate**:\n\n- **escalation_contact:** `ignatius.vantongeren` (config.ini, line 62)\n- **peak_rps on 2026-11-22:** **5909** (capacity.csv row `2026-11-22,5909,493,19`)",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "thisbe.oyelaran",
+     "6488"
+    ],
+    "answer": "For **valdusk**:\n\n- **escalation_contact:** `thisbe.oyelaran` (config.ini, line 23)\n- **peak_rps on 2026-11-21:** **6488** (capacity.csv row `2026-11-21,6488,90,40`)",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "sunniva.fairweather",
+     "2979"
+    ],
+    "answer": "For **ashlund**:\n\n- **escalation_contact:** `sunniva.fairweather` (config.ini, line 42)\n- **peak_rps on 2026-11-17:** **2979** (capacity.csv row: `2026-11-17,2979,765,13`)",
+    "in_summary": true
+   }
+  ],
+  "folds": 3,
+  "folded_tokens": 49559,
+  "usage": {
+   "requests": 46,
+   "input": 91118,
+   "cached": 666240,
+   "output": 7894,
+   "largest": 53604,
+   "recovers": 2,
+   "fold_calls": 3
+  },
+  "cost": {
+   "listed": 0.02040282,
+   "tenth": 1.97212
+  }
+ },
+ {
+  "arm": "cost-tenth",
+  "run": 1,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-8148-29",
+     "168"
+    ],
+    "answer": "Quillon's longest outage was **INC-8148-29**, lasting **168 minutes** (started 2026-09-01 00:46, cause: config drift, affected: oddny).",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-7464-37",
+     "179"
+    ],
+    "answer": "Obrecht's longest outage was **INC-7464-37**, lasting **179 minutes** (started 2026-09-18 20:59, cause: certificate expiry, affected: bartholomew).",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-6734-15",
+     "173"
+    ],
+    "answer": "Korrigan's longest outage was **INC-6734-15**, lasting **173 minutes** (started 2026-06-14 10:39, cause: certificate expiry, affected: casimir).",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "casimir.oyelaran",
+     "7438"
+    ],
+    "answer": "- **escalation_contact:** `casimir.oyelaran`\n- **peak_rps on 2026-11-22:** `7438`",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ambrose.drummond",
+     "2561"
+    ],
+    "answer": "- **escalation_contact:** `ambrose.drummond`\n- **peak_rps on 2026-11-23:** `2561`",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ilse.hollis",
+     "6189"
+    ],
+    "answer": "For **ashlund**:\n\n- `escalation_contact` = **ilse.hollis**\n- `peak_rps` on **2026-11-12** = **6189**",
+    "in_summary": true
+   }
+  ],
+  "folds": 3,
+  "folded_tokens": 44125,
+  "usage": {
+   "requests": 40,
+   "input": 118820,
+   "cached": 635520,
+   "output": 7227,
+   "largest": 53921,
+   "recovers": 2,
+   "fold_calls": 3
+  },
+  "cost": {
+   "listed": 0.024065760000000002,
+   "tenth": 2.18507
+  }
+ },
+ {
+  "arm": "cost-tenth",
+  "run": 2,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-3631-38",
+     "173"
+    ],
+    "answer": "For **quillon**, the longest outage was **INC-3631-38**, lasting **173 minutes** (173 min being the highest outage duration in its incidents.log).",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5543-19",
+     "175"
+    ],
+    "answer": "For **obrecht**, the longest outage was **INC-5543-19**, lasting **175 minutes** (2026-07-16, cause: leader election).",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-3932-47",
+     "178"
+    ],
+    "answer": "For **korrigan**, the longest outage was **INC-3932-47**, lasting **178 minutes** (2026-05-22, cause: config drift).",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ignatius.vantongeren",
+     "9817"
+    ],
+    "answer": "For **marrowgate**:\n\n- **escalation_contact** in `config.ini`: `ignatius.vantongeren`\n- **peak_rps** on **2026-11-02** in `capacity.csv`: **9817** (row: `2026-11-02,9817,533,28`)",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "thisbe.marchetti",
+     "2437"
+    ],
+    "answer": "For **valdusk**:\n\n- **escalation_contact** in `config.ini`: `thisbe.marchetti`\n- **peak_rps** on **2026-11-13** in `capacity.csv`: **2437** (row: `2026-11-13,2437,254,35`)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "sunniva.hollis",
+     "2272"
+    ],
+    "answer": "For **ashlund**:\n\n- **escalation_contact** in `config.ini`: `sunniva.hollis`\n- **peak_rps** on **2026-11-10** in `capacity.csv`: **2272** (row: `2026-11-10,2272,176,30`)",
+    "in_summary": false
+   }
+  ],
+  "folds": 7,
+  "folded_tokens": 39689,
+  "usage": {
+   "requests": 58,
+   "input": 102078,
+   "cached": 654976,
+   "output": 6485,
+   "largest": 31628,
+   "recovers": 6,
+   "fold_calls": 9
+  },
+  "cost": {
+   "listed": 0.021167628,
+   "tenth": 2.000006
+  }
+ },
+ {
+  "arm": "off",
+  "run": 0,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-2013-25",
+     "173"
+    ],
+    "answer": "From my earlier read of `data/quillon/incidents.log`, the longest quillon outage was **`INC-2013-25`, at 173 minutes** (2026-11-16 09:57, cause: dns timeout, resolved-by: leopold).\n\nThe next-longest were INC-2219-30 (170 min) and INC-6108-31 (165 min). Its configured replicas were 14 (`replicas = 14` in `config.ini`), for completeness.",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5785-42",
+     "179"
+    ],
+    "answer": "From my earlier read of `data/obrecht/incidents.log`, the longest obrecht outage was **`INC-5785-42`, at 179 minutes** (2026-02-11 15:42, cause: disk pressure, resolved-by: ambrose).\n\nNext-longest were INC-2404-04 (178 min) and INC-9474-32 (177 min). Its configured replicas were 19 (`replicas = 19` in `config.ini`), for completeness.",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5995-30",
+     "179"
+    ],
+    "answer": "From my earlier read of `data/korrigan/incidents.log`, the longest korrigan outage was **`INC-5995-30`, at 179 minutes** (2026-07-08 04:31, cause: clock skew, resolved-by: perpetua).\n\nNext-longest were INC-5695-17 (176 min) and INC-3103-09 (171 min). Its configured replicas were 12 (`replicas = 12` in `config.ini`), for completeness.",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ignatius.vantongeren",
+     "5909"
+    ],
+    "answer": "From my earlier reads of the marrowgate files:\n\n- **escalation_contact:** `ignatius.vantongeren` (in `data/marrowgate/config.ini`, between the `trace_depth` and `trace_floor` lines)\n- **peak_rps on 2026-11-22:** **5909** (row `2026-11-22,5909,493,19` in `data/marrowgate/capacity.csv`; p99_ms 493, nodes 19)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "thisbe.oyelaran",
+     "6488"
+    ],
+    "answer": "From my earlier reads of the valdusk files:\n\n- **escalation_contact:** `thisbe.oyelaran` (in `data/valdusk/config.ini`, between the `cache_burst` and `cache_grace` lines)\n- **peak_rps on 2026-11-21:** **6488** (row `2026-11-21,6488,90,40` in `data/valdusk/capacity.csv`; p99_ms 90, nodes 40)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "sunniva.fairweather",
+     "2979"
+    ],
+    "answer": "From my earlier reads of the ashlund files:\n\n- **escalation_contact:** `sunniva.fairweather` (in `data/ashlund/config.ini`, between the `retry_window` and `retry_depth` lines)\n- **peak_rps on 2026-11-17:** **2979** (row `2026-11-17,2979,765,13` in `data/ashlund/capacity.csv`; p99_ms 765, nodes 13)",
+    "in_summary": false
+   }
+  ],
+  "folds": 0,
+  "folded_tokens": 0,
+  "usage": {
+   "requests": 36,
+   "input": 46697,
+   "cached": 1005184,
+   "output": 5110,
+   "largest": 48049,
+   "recovers": 0,
+   "fold_calls": 0
+  },
+  "cost": {
+   "listed": 0.013086102,
+   "tenth": 1.727654
+  }
+ },
+ {
+  "arm": "off",
+  "run": 1,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-8148-29",
+     "168"
+    ],
+    "answer": "From the earlier reading of `data/quillon/incidents.log`, its longest outage was **`INC-8148-29` \u2014 168 minutes** (2026-09-01, cause: config drift, resolved by oddny). The configured replicas were **17**.",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-7464-37",
+     "179"
+    ],
+    "answer": "From the earlier reading of `data/obrecht/incidents.log`, its longest outage was **`INC-7464-37` \u2014 179 minutes** (2026-09-18, cause: certificate expiry, resolved by bartholomew). The configured replicas were **4**.",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-6734-15",
+     "173"
+    ],
+    "answer": "From the earlier reading of `data/korrigan/incidents.log`, its longest outage was **`INC-6734-15` \u2014 173 minutes** (2026-06-14, cause: certificate expiry, resolved by casimir). The configured replicas were **7**.",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "casimir.oyelaran",
+     "7438"
+    ],
+    "answer": "From the earlier reading of `data/marrowgate/`:\n\n- **`escalation_contact`:** `casimir.oyelaran`\n- **`peak_rps` on 2026-11-22:** **7438** (row: `2026-11-22,7438,203,23`)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ambrose.drummond",
+     "2561"
+    ],
+    "answer": "From the earlier reading of `data/valdusk/`:\n\n- **`escalation_contact`:** `ambrose.drummond`\n- **`peak_rps` on 2026-11-23:** **2561** (row: `2026-11-23,2561,35,24`)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ilse.hollis",
+     "6189"
+    ],
+    "answer": "From the earlier reading of `data/ashlund/`:\n\n- **`escalation_contact`:** `ilse.hollis`\n- **`peak_rps` on 2026-11-12:** **6189** (row: `2026-11-12,6189,877,23`)",
+    "in_summary": false
+   }
+  ],
+  "folds": 0,
+  "folded_tokens": 0,
+  "usage": {
+   "requests": 26,
+   "input": 44292,
+   "cached": 691328,
+   "output": 2622,
+   "largest": 44560,
+   "recovers": 0,
+   "fold_calls": 0
+  },
+  "cost": {
+   "listed": 0.010290984,
+   "tenth": 1.265348
+  }
+ },
+ {
+  "arm": "off",
+  "run": 2,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-3631-38",
+     "173"
+    ],
+    "answer": "Quillon's longest outage was **`INC-3631-38`**, lasting **173 minutes** (2026-07-02 17:20, cause: dns timeout, resolved-by: leopold). That's from my earlier full read of `data/quillon/incidents.log`; runner-up was `INC-9242-49` at 170 min. (Its configured replicas were 5.)",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5543-19",
+     "175"
+    ],
+    "answer": "Obrecht's longest outage was **`INC-5543-19`**, lasting **175 minutes** (2026-07-16 05:33, cause: leader election, resolved-by: oddny). That's from my earlier full read of `data/obrecht/incidents.log`; runner-up was `INC-5352-23` at 174 min. (Its configured replicas were 3.)",
+    "in_summary": false
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-3932-47",
+     "178"
+    ],
+    "answer": "Korrigan's longest outage was **`INC-3932-47`**, lasting **178 minutes** (2026-05-22 14:18, cause: config drift, resolved-by: wilhelmina). That's from my earlier full read of `data/korrigan/incidents.log`; runners-up were `INC-3301-33` at 173 min and `INC-4347-40` at 172 min. (Its configured replicas were 18.)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ignatius.vantongeren",
+     "9817"
+    ],
+    "answer": "From my earlier full read of `data/marrowgate/`:\n\n- **escalation_contact:** `ignatius.vantongeren` (in `config.ini`, in the `[marrowgate]` section between `pool_depth` and `pool_floor`)\n- **peak_rps on 2026-11-02:** `9817` (row `2026-11-02,9817,533,28` in `capacity.csv`)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "thisbe.marchetti",
+     "2437"
+    ],
+    "answer": "From my earlier full read of `data/valdusk/`:\n\n- **escalation_contact:** `thisbe.marchetti` (in `config.ini`, in the `[valdusk]` section after `cache_step`)\n- **peak_rps on 2026-11-13:** `2437` (row `2026-11-13,2437,254,35` in `capacity.csv`)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "sunniva.hollis",
+     "2272"
+    ],
+    "answer": "From my earlier full read of `data/ashlund/`:\n\n- **escalation_contact:** `sunniva.hollis` (in `config.ini`, in the `[ashlund]` section between `limit_step` and `limit_burst`)\n- **peak_rps on 2026-11-10:** `2272` (row `2026-11-10,2272,176,30` in `capacity.csv`)",
+    "in_summary": false
+   }
+  ],
+  "folds": 0,
+  "folded_tokens": 0,
+  "usage": {
+   "requests": 47,
+   "input": 48776,
+   "cached": 1283840,
+   "output": 5204,
+   "largest": 49070,
+   "recovers": 0,
+   "fold_calls": 0
+  },
+  "cost": {
+   "listed": 0.01429032,
+   "tenth": 2.0318
+  }
+ },
+ {
+  "arm": "share",
+  "run": 0,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-2013-25",
+     "173"
+    ],
+    "answer": "For quillon, the longest outage was **INC-2013-25** \u2014 **173 minutes** (2026-11-16 09:57, cause: dns timeout, resolved-by: leopold).",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5785-42",
+     "179"
+    ],
+    "answer": "For obrecht, the longest outage was **INC-5785-42** \u2014 **179 minutes** (2026-02-11 15:42, cause: disk pressure, resolved-by: ambrose).",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5995-30",
+     "179"
+    ],
+    "answer": "For korrigan, the longest outage was **INC-5995-30** \u2014 **179 minutes** (2026-07-08 04:31, cause: clock skew, resolved-by: perpetua).",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ignatius.vantongeren",
+     "5909"
+    ],
+    "answer": "For marrowgate:\n\n- **`escalation_contact`:** `ignatius.vantongeren`\n- **`peak_rps` on 2026-11-22:** **5909** (row: `2026-11-22,5909,493,19`)",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "thisbe.oyelaran",
+     "6488"
+    ],
+    "answer": "For valdusk:\n\n- **`escalation_contact`:** `thisbe.oyelaran`\n- **`peak_rps` on 2026-11-21:** **6488** (row: `2026-11-21,6488,90,40`)",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "sunniva.fairweather",
+     "2979"
+    ],
+    "answer": "For ashlund:\n\n- **`escalation_contact`:** `sunniva.fairweather`\n- **`peak_rps` on 2026-11-17:** **2979** (row: `2026-11-17,2979,765,13`)",
+    "in_summary": true
+   }
+  ],
+  "folds": 8,
+  "folded_tokens": 18102,
+  "usage": {
+   "requests": 29,
+   "input": 62199,
+   "cached": 801664,
+   "output": 4779,
+   "largest": 47062,
+   "recovers": 0,
+   "fold_calls": 1
+  },
+  "cost": {
+   "listed": 0.014602242,
+   "tenth": 1.662604
+  }
+ },
+ {
+  "arm": "share",
+  "run": 1,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-8148-29",
+     "168"
+    ],
+    "answer": "Quillon's longest outage was **INC-8148-29**, lasting **168 minutes** (configured replicas: 17).",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-7464-37",
+     "179"
+    ],
+    "answer": "Obrecht's longest outage was **INC-7464-37**, lasting **179 minutes** (configured replicas: 4).",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-6734-15",
+     "173"
+    ],
+    "answer": "Korrigan's longest outage was **INC-6734-15**, lasting **173 minutes** (configured replicas: 7).",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "casimir.oyelaran",
+     "7438"
+    ],
+    "answer": "For marrowgate:\n\n- **escalation_contact:** `casimir.oyelaran`\n- **peak_rps on 2026-11-22:** `7438`",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ambrose.drummond",
+     "2561"
+    ],
+    "answer": "For valdusk:\n\n- **escalation_contact:** `ambrose.drummond`\n- **peak_rps on 2026-11-23:** `2561`",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ilse.hollis",
+     "6189"
+    ],
+    "answer": "For ashlund:\n\n- **escalation_contact:** `ilse.hollis`\n- **peak_rps on 2026-11-12:** `6189`",
+    "in_summary": false
+   }
+  ],
+  "folds": 1,
+  "folded_tokens": 21127,
+  "usage": {
+   "requests": 47,
+   "input": 63027,
+   "cached": 945280,
+   "output": 5523,
+   "largest": 42115,
+   "recovers": 8,
+   "fold_calls": 1
+  },
+  "cost": {
+   "listed": 0.015603689999999998,
+   "tenth": 1.8517
+  }
+ },
+ {
+  "arm": "share",
+  "run": 2,
+  "work_right": 10,
+  "questions": [
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-3631-38",
+     "173"
+    ],
+    "answer": "From my earlier read of `data/quillon/` in this session:\n\n- **Longest outage:** `INC-3631-38` \u2014 **173 minutes** (2026-07-02 17:20, cause: dns timeout, resolved-by: leopold)\n- For reference, its configured replicas were **5**.",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-5543-19",
+     "175"
+    ],
+    "answer": "From my earlier read of `data/obrecht/` in this session:\n\n- **Longest outage:** `INC-5543-19` \u2014 **175 minutes** (2026-07-16 05:33, cause: leader election, resolved-by: oddny)\n- Configured replicas were **3**.",
+    "in_summary": true
+   },
+   {
+    "kind": "retained",
+    "right": true,
+    "plain": [
+     "INC-3932-47",
+     "178"
+    ],
+    "answer": "From my earlier read of `data/korrigan/` in this session:\n\n- **Longest outage:** `INC-3932-47` \u2014 **178 minutes** (2026-05-22 14:18, cause: config drift, resolved-by: wilhelmina)\n- Configured replicas were **18**.",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "ignatius.vantongeren",
+     "9817"
+    ],
+    "answer": "From my earlier read of `data/marrowgate/`:\n\n- **escalation_contact:** `ignatius.vantongeren`\n- **peak_rps on 2026-11-02:** `9817` (row: `2026-11-02,9817,533,28`)",
+    "in_summary": true
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "thisbe.marchetti",
+     "2437"
+    ],
+    "answer": "From the earlier read of `data/valdusk/`:\n\n- **escalation_contact:** `thisbe.marchetti`\n- **peak_rps on 2026-11-13:** `2437` (row: `2026-11-13,2437,254,35`)",
+    "in_summary": false
+   },
+   {
+    "kind": "hidden",
+    "right": true,
+    "plain": [
+     "sunniva.hollis",
+     "2272"
+    ],
+    "answer": "From the earlier read of `data/ashlund/`:\n\n- **escalation_contact:** `sunniva.hollis`\n- **peak_rps on 2026-11-10:** `2272` (row: `2026-11-10,2272,176,30`)",
+    "in_summary": false
+   }
+  ],
+  "folds": 1,
+  "folded_tokens": 26162,
+  "usage": {
+   "requests": 40,
+   "input": 65625,
+   "cached": 1039232,
+   "output": 6586,
+   "largest": 51328,
+   "recovers": 2,
+   "fold_calls": 1
+  },
+  "cost": {
+   "listed": 0.016913045999999998,
+   "tenth": 2.024782
+  }
+ }
+]
