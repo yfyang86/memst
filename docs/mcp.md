@@ -509,6 +509,16 @@ A host that syncs does not also record: `context_sync` puts what was said
 into the transcript itself. Files are under
 `memory/<owner>/context/<session>/`.
 
+There are two kinds of host. One sends its whole conversation on every
+request and lets a plugin rewrite it on the way out (Pi): it sends every
+message every time, and is told which to leave out. The other derives each
+request from its own session log (dsh): a fold has to be written to that
+log, after which the host sends the fold and no longer the messages it
+replaced. Such a host marks the fold in its list with `fold: "<id>"`, and
+`context_replace` returns each fold's text as it is to be shown, for the
+host to store. Both are in this repository: `integrations/pi` and
+`integrations/dsh`.
+
 ## Limits
 
 - The server reads every note once for each operation, so operations take

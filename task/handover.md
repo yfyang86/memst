@@ -43,7 +43,7 @@ Where to read more: `docs/ROADMAP.md` (what each sprint did, in detail),
 | 25 | Release 1.2.0 | Done: `dev` merged into `main` and tagged `v1.2.0` (see "The release") |
 | 26 | A session that fits its window: archive and folds | Done: Penro Loop's technique on MemSt's storage; hosts call it, forgetting reaches it |
 | 27 | The Pi plugin folds | Done: `context_fold` in Pi, tool output put aside, reminder by share of the window; one live session passes |
-| 28 | The dsh plugin | Planned |
+| 28 | The dsh plugin | Done: `integrations/dsh`, memory and folding in DeepSeek Harness, no web client; one live session passes |
 | 29 | When to fold, and whether it pays | Planned |
 
 Future work, not scheduled: **a second client**. Everything was tested with

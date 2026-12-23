@@ -595,8 +595,16 @@ session with Pi 0.73.1 and `deepseek-flash` passes
 (`integrations/pi/test/live-fold.sh`): the model, asked to, folded ten
 messages and later answered from the recovered originals.
 
-**28. The dsh plugin.** The same for DeepSeek Harness, as a Cordis bundle,
-with memory; no web client.
+**28. The dsh plugin** *(done)*. `integrations/dsh`: a plugin for DeepSeek
+Harness with the memory tools, the index at the start of a session,
+`context_fold`, tool output put aside, reminders and `/memory`; no web
+client. dsh derives each request from its session log, so a fold is
+written to that log as a replacement, and the engine takes a fold back
+from a host in place of the messages it stands for. One live session with
+dsh 0.3.0-rc.4 and `deepseek-flash` passes
+(`integrations/dsh/test/live-fold.sh`). Found on the way: dsh sends its
+session log to DeepSeek with model requests by default, which includes
+what a plugin writes to the session; the README says how to turn it off.
 
 **29. When to fold, and whether it pays.** A simple trigger (a share of
 the window) against Penro Loop's cache-economic policy, on long sessions,

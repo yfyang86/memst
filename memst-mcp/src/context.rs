@@ -52,6 +52,12 @@ pub struct HostMessage {
     /// For a tool's output: the id of the call it answers.
     #[serde(default)]
     pub result_for: Option<String>,
+    /// Set when this is not a message but a fold, standing in the host's
+    /// own list where the messages it replaced were: the fold's id. A host
+    /// that stores folds in its own session log sends them back like this,
+    /// and no longer sends what they replaced.
+    #[serde(default)]
+    pub fold: Option<String>,
 }
 
 /// One tool call.
@@ -242,9 +248,17 @@ impl Context {
         let mut log = self.log();
         let mut state = self.state();
         let known: HashMap<String, String> = log.iter().map(|entry| (entry.host_id.clone(), entry.id.clone())).collect();
+        let fold_ids: HashSet<String> = self.folds().into_iter().map(|fold| fold.id).collect();
         let mut added = Vec::new();
         let mut order = Vec::with_capacity(messages.len());
         for message in messages {
+            if let Some(fold) = &message.fold {
+                // A fold the host kept in its own list. One it made up is not shown.
+                if fold_ids.contains(fold) {
+                    order.push(fold.clone());
+                }
+                continue;
+            }
             if let Some(id) = known.get(&message.id) {
                 order.push(id.clone());
                 continue;
@@ -292,13 +306,15 @@ impl Context {
 
     fn view_of(&self, log: &[Logged], folds: &[Fold], order: &[String]) -> Vec<Item> {
         let host_ids: HashMap<&str, &str> = log.iter().map(|entry| (entry.id.as_str(), entry.host_id.as_str())).collect();
-        // Which fold stands for each message now: the outermost one.
+        // Which fold stands for each message, and each earlier fold, now:
+        // the outermost one.
         let live = live_folds(folds);
         let mut standing: HashMap<String, &Fold> = HashMap::new();
         for fold in &live {
-            for message in messages_under(fold, folds) {
-                standing.insert(message, fold);
+            for under in everything_under(fold, folds) {
+                standing.insert(under, fold);
             }
+            standing.insert(fold.id.clone(), fold);
         }
         let mut shown = HashSet::new();
         let mut items = Vec::new();
@@ -594,8 +610,8 @@ impl Context {
     /// offloaded outputs. Text kept in the transcript is removed there, by
     /// the caller. Returns how many things were removed.
     pub fn forget_said(&self, phrases: &[String]) -> Result<usize, Fault> {
-        if !self.exists() {
-            return Ok(0);
+        if !self.dir.exists() {
+            return Ok(0); // nothing archived or put aside
         }
         let has = |text: &str| {
             let lowered = text.to_lowercase();
@@ -670,13 +686,18 @@ fn live_folds(folds: &[Fold]) -> Vec<&Fold> {
 
 /// The messages a fold stands for, through the folds inside it.
 fn messages_under(fold: &Fold, folds: &[Fold]) -> Vec<String> {
+    everything_under(fold, folds).into_iter().filter(|id| !id.starts_with('f')).collect()
+}
+
+/// The messages a fold stands for and the folds inside it, in order.
+fn everything_under(fold: &Fold, folds: &[Fold]) -> Vec<String> {
     let by_id: BTreeMap<&str, &Fold> = folds.iter().map(|f| (f.id.as_str(), f)).collect();
     let mut out = Vec::new();
     let mut stack: Vec<&str> = fold.sources.iter().rev().map(String::as_str).collect();
     while let Some(id) = stack.pop() {
-        match by_id.get(id) {
-            Some(inner) => stack.extend(inner.sources.iter().rev().map(String::as_str)),
-            None => out.push(id.to_string()),
+        out.push(id.to_string());
+        if let Some(inner) = by_id.get(id) {
+            stack.extend(inner.sources.iter().rev().map(String::as_str));
         }
     }
     out

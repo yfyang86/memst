@@ -15,11 +15,11 @@ fn said(id: &str, role: &str, text: &str) -> HostMessage {
 }
 
 fn calling(id: &str, text: &str, call: &str, tool: &str, arguments: &str) -> HostMessage {
-    HostMessage { id: id.to_string(), role: "assistant".to_string(), text: text.to_string(), calls: vec![Call { id: call.to_string(), name: tool.to_string(), arguments: arguments.to_string() }], result_for: None }
+    HostMessage { id: id.to_string(), role: "assistant".to_string(), text: text.to_string(), calls: vec![Call { id: call.to_string(), name: tool.to_string(), arguments: arguments.to_string() }], ..Default::default() }
 }
 
 fn result(id: &str, call: &str, text: &str) -> HostMessage {
-    HostMessage { id: id.to_string(), role: "tool".to_string(), text: text.to_string(), calls: Vec::new(), result_for: Some(call.to_string()) }
+    HostMessage { id: id.to_string(), role: "tool".to_string(), text: text.to_string(), result_for: Some(call.to_string()), ..Default::default() }
 }
 
 fn contains_bytes(path: &Path, needle: &[u8]) -> bool {
@@ -159,6 +159,9 @@ fn a_large_tool_output_is_put_aside_and_read_back() {
     let middle = output.find("row 300:").unwrap();
     assert!(memory.context_recover("s1", "t000001", None, middle, 20).unwrap().0.starts_with("row 300: value 2100"));
     assert!(memory.context_recover("s1", "t000009", None, 0, 100).is_err());
+    // Forgetting reaches it in a session where nothing else was archived.
+    memory.forget_said(&["row 300:".to_string()]).unwrap();
+    assert_eq!(memory.context_recover("s1", "t000001", None, 0, 100).unwrap().0, REMOVED);
     assert!(memory.context_recover("s1", "t../../x", None, 0, 100).is_err());
     assert_eq!(memory.context_stats("s1").unwrap().offloaded, 1);
 }
@@ -205,4 +208,36 @@ fn forgetting_reaches_the_archive_the_summaries_and_what_was_put_aside() {
     // Forgetting the session takes its archive with it.
     memory.forget_session("s1").unwrap();
     assert!(!dir.path().join("memory/alice/context/s1").exists());
+}
+
+/// A host that stores a fold in its own session log sends the fold back in
+/// place of the messages it replaced.
+#[test]
+fn a_host_that_keeps_folds_in_its_own_log_sends_them_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let memory = open(dir.path());
+    let fold = |id: &str| HostMessage { id: format!("fold-{id}"), role: "user".to_string(), fold: Some(id.to_string()), ..Default::default() };
+    let history = conversation();
+    memory.context_sync("s1", &history).unwrap();
+    memory.context_replace("s1", &[Change { start_id: "m000001".to_string(), end_id: Some("m000004".to_string()), text: Some("Export fails: cannot reach db-replica-7:5432.".to_string()) }]).unwrap();
+
+    // The host replaced h1..h4 with the fold in its log.
+    let mut hosted = vec![fold("f000001")];
+    hosted.extend(history[4..].iter().cloned());
+    let items = memory.context_sync("s1", &hosted).unwrap();
+    assert_eq!(ids(&items), ["f000001", "m000005", "m000006", "m000007", "m000008", "m000009"]);
+    assert!(memory.transcript("s1").unwrap().len() == 6, "a fold is not something that was said");
+    // The fold can be found and taken into a later one; the host then sends that.
+    assert_eq!(memory.context_find("s1", &["db-replica-7".to_string()]).unwrap()[0].start_id, "f000001");
+    memory.context_replace("s1", &[Change { start_id: "f000001".to_string(), end_id: Some("m000008".to_string()), text: Some("Export fails: replica moved to db-replica-9:6432.".to_string()) }]).unwrap();
+    let hosted = vec![fold("f000002"), history[8].clone()];
+    let items = memory.context_sync("s1", &hosted).unwrap();
+    assert_eq!(ids(&items), ["f000002", "m000009"]);
+    let (originals, _) = memory.context_recover("s1", "f000002", None, 0, 4000).unwrap();
+    assert!(originals.contains("Find out why the nightly export fails.") && originals.contains("replica: db-replica-9"));
+    // A host that still has the earlier fold in its list is shown the later one, once.
+    let stale = vec![fold("f000001"), fold("f000002"), history[8].clone()];
+    assert_eq!(ids(&memory.context_sync("s1", &stale).unwrap()), ["f000002", "m000009"]);
+    // A fold id the host made up is not shown.
+    assert_eq!(ids(&memory.context_sync("s1", &[fold("f000777"), history[8].clone()]).unwrap()), ["m000009"]);
 }

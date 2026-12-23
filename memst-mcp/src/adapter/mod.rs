@@ -452,8 +452,16 @@ impl McpAdapter {
             "context_replace" => {
                 let changes: Vec<crate::context::Change> =
                     serde_json::from_value(args.0.get("changes").cloned().unwrap_or(Value::Null)).map_err(|e| format!("\"changes\" is a list of changes: {e}"))?;
-                let folds = service.context_replace(args.text("session")?, &changes).map_err(refused)?;
-                Ok(json!({ "folds": folds.iter().map(|f| json!({ "id": f.id, "replaced": f.sources, "replaced_tokens": f.replaced_tokens })).collect::<Vec<_>>() }).to_string())
+                let session = args.text("session")?;
+                let folds = service.context_replace(session, &changes).map_err(refused)?;
+                // Each fold with its text as it is shown, for a host that
+                // stores the fold in its own session log.
+                let view = service.context_view(session).map_err(refused)?;
+                let shown = |id: &str| view.iter().find_map(|item| match item {
+                    crate::context::Item::Fold { id: fold, text } if fold == id => Some(text.clone()),
+                    _ => None,
+                });
+                Ok(json!({ "folds": folds.iter().map(|f| json!({ "id": f.id, "replaced": f.sources, "replaced_tokens": f.replaced_tokens, "text": shown(&f.id) })).collect::<Vec<_>>() }).to_string())
             }
             "context_recover" => {
                 let (text, total) = service

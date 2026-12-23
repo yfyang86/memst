@@ -1,0 +1,25 @@
+{
+  "name": "memst-dsh",
+  "version": "0.1.0",
+  "description": "MemSt for DeepSeek Harness: memory that outlives a session, and a session that fits its context window without losing what was said",
+  "license": "Apache-2.0",
+  "keywords": ["dsh-plugin", "memory", "context-management", "memst"],
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "README.md"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "scripts": {
+    "test": "node --test --test-force-exit test/*.test.js"
+  }
+}

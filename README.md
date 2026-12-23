@@ -44,6 +44,8 @@ Author: Yifan Yang <yfyang.86@hotmail.com>
 ### MCP Integration
 - **An MCP server over stdio** (`memst --store DIR mcp --owner NAME serve`) over one owner's memory: transcripts, notes kept as Markdown files with a full history, and a small index given to every session. Writes that read like instructions are set aside until you approve them; any change can be undone, and a note can be forgotten together with its history. See [docs/mcp.md](docs/mcp.md)
 - **A Pi extension** ([integrations/pi](integrations/pi/README.md)) that gives the Pi coding agent this memory natively: the index in every session, memory tools, a transcript of each session, and `/memory` for review
+- **A plugin for DeepSeek Harness** ([integrations/dsh](integrations/dsh/README.md)) with the same memory
+- **A session that fits its context window** in both: every message archived, finished work folded into summaries by the model, large tool output put aside, and all of it read back on request. The technique is [Penro Loop](https://github.com/muzhi-xie/penro-loop)'s, on MemSt's storage, where forgetting reaches it
 - **Tools**: memory_read, memory_write, memory_search, skill_lookup, context_build
 
 ### KG Extraction v2 (New)

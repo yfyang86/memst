@@ -389,6 +389,11 @@ impl MemoryService {
         outcome
     }
 
+    /// A session's conversation as it is to be shown now, from the last sync.
+    pub fn context_view(&self, session: &str) -> Result<Vec<crate::context::Item>, Refusal> {
+        Ok(self.context(session)?.view())
+    }
+
     /// The originals behind a fold, a message or an offloaded output.
     pub fn context_recover(&self, session: &str, id: &str, to: Option<&str>, offset: usize, budget: usize) -> Result<(String, usize), Refusal> {
         self.context(session)?.recover(id, to, offset, budget.clamp(50, 50_000), &self.transcript_reader(session)).map_err(Refusal::Invalid)
