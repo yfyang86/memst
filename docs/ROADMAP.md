@@ -630,6 +630,10 @@ estimates during the session; sessions several times longer are needed to
 test them; and a session that does not fit its window without folding
 has not been measured at all.
 
+**30. Release 1.3.0** *(done)*. The workspace, the Python module and the
+command line report 1.3.0; the Pi package is 0.2.0 and the dsh plugin
+0.1.0. Release notes cover sprints 26 to 29.
+
 ## Future work
 
 - **A second client.** Every result on memory in use comes from Pi with

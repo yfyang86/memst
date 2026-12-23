@@ -45,6 +45,7 @@ Where to read more: `docs/ROADMAP.md` (what each sprint did, in detail),
 | 27 | The Pi plugin folds | Done: `context_fold` in Pi, tool output put aside, reminder by share of the window; one live session passes |
 | 28 | The dsh plugin | Done: `integrations/dsh`, memory and folding in DeepSeek Harness, no web client; one live session passes |
 | 29 | When to fold, and whether it pays | Done: `context_advise` and `MEMST_FOLD_POLICY=cost`; `benchmarks/folding`, two rounds. Nothing lost (18 of 18 in every arm); folding did not pay at the model's listed prices, so the default stays the share of the window; `recover` by words added after round 1 |
+| 30 | Release 1.3.0 | Version set and release notes written; see "The release" for the tag |
 
 Future work, not scheduled: **a second client**. Everything was tested with
 Pi and with a plain MCP client we wrote. A client written by someone else
@@ -179,6 +180,14 @@ Updated 2026-11-20, after sprint 16.
   needs an account or key.
 
 ### The release
+
+Version 1.3.0 (sprints 26 to 29) is set in the same three places, with its
+section in `Release Note.md`; the Pi package is 0.2.0. To release it, tag
+`main` once this is merged there:
+
+```bash
+git checkout main && git pull && git tag -a v1.3.0 -m "MemSt 1.3.0" && git push origin v1.3.0
+```
 
 Version 1.2.0. The commands that made it, for the next one:
 
