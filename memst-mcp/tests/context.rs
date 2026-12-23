@@ -1,7 +1,7 @@
 //! Keeping a session inside its window: archive, folds, recovery, offload,
 //! and forgetting that reaches all of them.
 
-use memst_mcp::context::{Call, Change, HostMessage, Item};
+use memst_mcp::context::{Call, Change, HostMessage, Item, Request};
 use memst_mcp::service::{Layer, MemoryService, Refusal, REMOVED};
 use memst_mcp::{Scope, WritePolicy};
 use std::path::Path;
@@ -240,4 +240,64 @@ fn a_host_that_keeps_folds_in_its_own_log_sends_them_back() {
     assert_eq!(ids(&memory.context_sync("s1", &stale).unwrap()), ["f000002", "m000009"]);
     // A fold id the host made up is not shown.
     assert_eq!(ids(&memory.context_sync("s1", &[fold("f000777"), history[8].clone()]).unwrap()), ["m000009"]);
+}
+
+/// When folding pays: once carrying the finished work has cost as much as
+/// folding it would, and not before; and urgently when the window fills.
+#[test]
+fn folding_is_advised_when_it_has_paid_for_itself_or_the_window_is_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let memory = open(dir.path());
+    // Finished work of about 12,000 tokens, then a new request.
+    let mut history = vec![said("h0", "user", "Survey the logs.")];
+    for n in 0..12 {
+        history.push(calling(&format!("a{n}"), "", &format!("c{n}"), "bash", "{\"command\":\"./report\"}"));
+        history.push(result(&format!("r{n}"), &format!("c{n}"), &"x".repeat(4000)));
+    }
+    history.push(said("h1", "assistant", "Surveyed."));
+    history.push(said("h2", "user", "Now the next thing."));
+    memory.context_sync("s1", &history).unwrap();
+
+    // Cache ten times cheaper than input, output five times dearer: the usual shape.
+    let ask = |input: usize, window: usize| memory.context_advise("s1", &Request { input, window, rates: [10.0, 1.0, 50.0], caution: 1.0 }).unwrap();
+    let first = ask(14_000, 200_000);
+    assert_eq!((first.mode.as_str(), first.start_id.as_deref(), first.end_id.as_deref()), ("none", Some("m000001"), Some("m000026")));
+    assert!(first.foldable_tokens > 12_000 && first.foldable_tokens < 12_600);
+    // The price: the request itself, the summary's output, and the rewrite of what follows the fold.
+    assert!(first.cost > 60_000.0 && first.cost < 80_000.0, "cost {}", first.cost);
+    assert!((first.rent - (first.foldable_tokens as f64 * 0.92)).abs() < 10.0, "rent {}", first.rent);
+    // Each request pays the rent again; advice comes when it has added up to the price.
+    let mut requests = 1;
+    let advised = loop {
+        let advice = ask(14_000, 200_000);
+        requests += 1;
+        if advice.mode != "none" {
+            break advice;
+        }
+        assert!(requests < 20);
+    };
+    assert_eq!(requests, (advised.cost / (advised.foldable_tokens as f64 * 0.92)).ceil() as usize);
+    assert_eq!(advised.mode, "pays");
+    assert!(advised.notice.as_deref().unwrap().contains("m000001..m000026 (about 12K tokens)"));
+
+    // Folding pays the rent off, and there is no advice straight after.
+    memory.context_replace("s1", &[Change { start_id: "m000001".to_string(), end_id: Some("m000026".to_string()), text: Some("Logs surveyed; nothing unusual.".to_string()) }]).unwrap();
+    let after = ask(2_000, 200_000);
+    assert_eq!((after.mode.as_str(), after.foldable_tokens, after.rent), ("none", 0, 0.0));
+
+    // Where cache is fifty times cheaper than input, the same work is carried far longer.
+    memory.context_sync("s2", &history).unwrap();
+    let cheap_cache = memory.context_advise("s2", &Request { input: 14_000, window: 200_000, rates: [0.15, 0.003, 0.6], caution: 1.0 }).unwrap();
+    assert!(cheap_cache.cost > 3.0 * first.cost, "{} against {}", cheap_cache.cost, first.cost);
+    // Too little to earn its price back: never advised, however long it is carried.
+    let small = vec![said("h0", "user", "One file."), said("h1", "assistant", &"y".repeat(2000)), said("h2", "user", "Next.")];
+    memory.context_sync("s3", &small).unwrap();
+    for _ in 0..200 {
+        assert_eq!(memory.context_advise("s3", &Request { input: 3_000, window: 200_000, rates: [10.0, 1.0, 50.0], caution: 1.0 }).unwrap().mode, "none");
+    }
+    // A nearly full window is urgent whatever the price.
+    let full = memory.context_advise("s2", &Request { input: 30_000, window: 32_000, rates: [0.15, 0.003, 0.6], caution: 1.0 }).unwrap();
+    assert_eq!(full.mode, "urgent");
+    assert!(full.notice.unwrap().contains("urgent=\"true\""));
+    assert!(memory.context_advise("s2", &Request { input: 1, window: 1, rates: [1.0, 2.0, 1.0], caution: 1.0 }).is_err());
 }

@@ -473,6 +473,13 @@ impl McpAdapter {
                 let put = service.context_offload(args.text("session")?, args.optional_text("tool")?.unwrap_or("tool"), args.text("text")?, args.integer("threshold", 2500)?).map_err(refused)?;
                 Ok(json!({ "offloaded": put }).to_string())
             }
+            "context_advise" => {
+                let mut fields = args.0.clone();
+                let session = args.text("session")?.to_string();
+                fields.remove("session");
+                let request: crate::context::Request = serde_json::from_value(Value::Object(fields)).map_err(|e| format!("input and window are numbers of tokens, rates three prices: {e}"))?;
+                Ok(serde_json::to_string(&service.context_advise(&session, &request).map_err(refused)?).map_err(|e| e.to_string())?)
+            }
             "context_status" => Ok(serde_json::to_string(&service.context_stats(args.text("session")?).map_err(refused)?).map_err(|e| e.to_string())?),
             other => Err(format!("unknown tool: {other}")),
         }
@@ -508,6 +515,7 @@ fn host_call_schema(name: &str) -> Option<Value> {
         "context_recover" => (&["session", "id", "to", "offset", "budget"], &["session", "id"]),
         "context_offload" => (&["session", "tool", "text", "threshold"], &["session", "text"]),
         "context_status" => (&["session"], &["session"]),
+        "context_advise" => (&["session", "input", "window", "rates", "caution"], &["session", "input", "window"]),
         _ => return None,
     };
     Some(json!({ "properties": properties.iter().map(|p| (p.to_string(), json!({}))).collect::<serde_json::Map<String, Value>>(), "required": required }))

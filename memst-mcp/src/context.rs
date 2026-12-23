@@ -179,7 +179,77 @@ struct State {
     next_message: usize,
     next_fold: usize,
     next_offload: usize,
+    /// For deciding when folding pays; see [`Context::advise`].
+    #[serde(default)]
+    policy: PolicyState,
 }
+
+/// What the economic policy remembers between requests.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+struct PolicyState {
+    /// What carrying the finished work has cost since the last fold, in
+    /// tokens read from cache.
+    rent: f64,
+    /// A fold was just made: no advice at the next request.
+    cooldown: bool,
+    /// The input size of the last request, and by how much recent requests grew.
+    last_input: usize,
+    growth: Vec<usize>,
+    /// A summary's size as a share of what it replaced, learned from this session's folds.
+    summary_ratio: Option<f64>,
+}
+
+/// What a request cost, and what the provider charges, for [`Context::advise`].
+#[derive(Debug, Clone, Deserialize)]
+pub struct Request {
+    /// The request's input tokens, cached ones included.
+    pub input: usize,
+    /// The model's context window, or the size the session is to be kept within.
+    pub window: usize,
+    /// Prices per token for input, input read from cache, and output, in
+    /// any one unit. Only their ratios matter.
+    #[serde(default = "default_rates")]
+    pub rates: [f64; 3],
+    /// How much more than its estimated cost a fold must have saved before
+    /// it is advised: 1 for the estimate as it is, 2 to wait twice as long.
+    #[serde(default = "one")]
+    pub caution: f64,
+}
+
+fn default_rates() -> [f64; 3] {
+    [10.0, 1.0, 50.0]
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+/// Whether to fold now, and what.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Advice {
+    /// `none`, `pays` (folding the finished work now costs less than
+    /// carrying it has), or `urgent` (the window is nearly full).
+    pub mode: String,
+    /// What to tell the model, when there is something to tell.
+    pub notice: Option<String>,
+    /// The finished work that could be folded: its first and last id and size.
+    pub start_id: Option<String>,
+    pub end_id: Option<String>,
+    pub foldable_tokens: usize,
+    /// What carrying it has cost so far, and what folding it would cost,
+    /// both in tokens read from cache.
+    pub rent: f64,
+    pub cost: f64,
+}
+
+/// A summary's size as a share of what it replaces: the bounds on what is learned.
+const SUMMARY_RATIO: (f64, f64) = (0.03, 0.35);
+/// And in tokens: the bounds on what is expected.
+const SUMMARY_TOKENS: (f64, f64) = (300.0, 4500.0);
+/// What the model says after a fold, which is written to the cache anew.
+const REPLY_AFTER_FOLD: f64 = 600.0;
+/// A fold has to earn its price back within this many requests.
+const PAYBACK_REQUESTS: f64 = 30.0;
 
 /// About how many tokens a text takes. A quarter of its characters, which
 /// is near enough for deciding what to fold.
@@ -497,6 +567,17 @@ impl Context {
             state.next_fold += 1;
             made.push(Fold { id: format!("f{:06}", state.next_fold), sources: range.to_vec(), text, at: Utc::now(), replaced_tokens });
         }
+        // For the policy: the rent is paid off, and this is how much a summary kept.
+        state.policy.rent = 0.0;
+        state.policy.cooldown = true;
+        let (kept, replaced): (usize, usize) = made.iter().filter(|f| f.text.is_some()).fold((0, 0), |(k, r), f| (k + tokens_of(f.text.as_deref().unwrap_or("")), r + f.replaced_tokens));
+        if replaced > 0 {
+            let seen = (kept as f64 / replaced as f64).clamp(SUMMARY_RATIO.0, SUMMARY_RATIO.1);
+            state.policy.summary_ratio = Some(match state.policy.summary_ratio {
+                Some(ratio) => 0.7 * ratio + 0.3 * seen,
+                None => seen,
+            });
+        }
         folds.extend(made.clone());
         self.save("folds.json", &folds)?;
         self.save("state.json", &state)?;
@@ -586,6 +667,106 @@ impl Context {
         state.next_offload += 1;
         self.save("state.json", &state)?;
         Ok(Some(Offloaded { id, preview, saved_tokens: total - shown }))
+    }
+
+    /// Whether folding the finished work pays now. Call once per request,
+    /// with what the last request cost.
+    ///
+    /// This is the core rule of Penro Loop's controller, without its
+    /// online estimates. Finished work (everything before the user's
+    /// latest message that is not already a summary) is carried on every
+    /// request, and each token of it is read from the provider's cache
+    /// each time: that is its rent. Folding it has a price too: one more
+    /// request over the whole conversation, the summary's output tokens,
+    /// and, because a fold changes the conversation from that point on,
+    /// writing everything after it to the cache again at the full input
+    /// price. Folding is advised once the rent paid since the last fold
+    /// has reached that price, the rule that never pays more than twice
+    /// the best possible, and only if the saving would earn the price
+    /// back within a few dozen requests. All amounts are in tokens read
+    /// from cache. Apart from that, when the window is nearly full,
+    /// folding is urgent whatever it costs.
+    pub fn advise(&self, request: &Request) -> Result<Advice, Fault> {
+        let [rate_in, rate_cached, rate_out] = request.rates;
+        if !(rate_cached > 0.0 && rate_in >= rate_cached && rate_out >= 0.0 && request.caution > 0.0 && request.window > 0) {
+            return Err("rates are input, cached input and output prices, with cached the lowest and above zero".to_string());
+        }
+        let log = self.log();
+        let folds = self.folds();
+        let mut state = self.state();
+        let view = self.view_of(&log, &folds, &state.order);
+        let sizes: HashMap<&str, (usize, bool)> = log.iter().map(|e| (e.id.as_str(), (e.tokens, e.role == "user" && e.result_for.is_none()))).collect();
+        let size = |item: &Item| match item {
+            Item::Message { id, .. } => sizes.get(id.as_str()).map(|s| s.0).unwrap_or(0),
+            Item::Fold { text, .. } => tokens_of(text),
+        };
+        // Finished work: after the summaries the view starts with, up to the user's latest message.
+        let latest_user = view.iter().rposition(|item| matches!(item, Item::Message { id, .. } if sizes.get(id.as_str()).is_some_and(|s| s.1)));
+        let first = view.iter().position(|item| matches!(item, Item::Message { .. })).unwrap_or(view.len());
+        let finished: &[Item] = match latest_user {
+            Some(end) if end > first => &view[first..end],
+            _ => &[],
+        };
+        let id_of = |item: &Item| match item { Item::Message { id, .. } | Item::Fold { id, .. } => id.clone() };
+        let foldable: usize = finished.iter().map(&size).sum();
+        let after: usize = latest_user.map(|end| view[end..].iter().map(&size).sum()).unwrap_or(0);
+        let ratio = state.policy.summary_ratio.unwrap_or(0.08);
+        let summary = if foldable == 0 { 0.0 } else { (ratio * foldable as f64).clamp(SUMMARY_TOKENS.0, SUMMARY_TOKENS.1).min(foldable as f64) };
+        let saved = (foldable as f64 - summary).max(0.0);
+
+        // The rent of this request, and the price of folding now.
+        let policy = &mut state.policy;
+        let was_cooling = std::mem::take(&mut policy.cooldown);
+        policy.rent += saved;
+        let output_in_cached = rate_out / rate_cached;
+        let rewrite_in_cached = (rate_in - rate_cached) / rate_cached;
+        let cost = request.caution * (request.input as f64 + output_in_cached * summary + rewrite_in_cached * (REPLY_AFTER_FOLD + after as f64));
+        if policy.last_input > 0 && request.input > policy.last_input {
+            policy.growth.push(request.input - policy.last_input);
+            if policy.growth.len() > 20 {
+                policy.growth.remove(0);
+            }
+        }
+        policy.last_input = request.input;
+        // Room for two more steps as large as this session's large ones.
+        let mut growth = policy.growth.clone();
+        growth.sort_unstable();
+        let large = growth.get(growth.len().saturating_sub(1) * 9 / 10).copied().unwrap_or(1500);
+        let margin = ((2 * large + 400) as f64).clamp(0.1 * request.window as f64, 0.35 * request.window as f64);
+        let urgent = request.input as f64 >= request.window as f64 - margin;
+        let pays = !was_cooling && saved > 0.0 && policy.rent >= cost && saved * PAYBACK_REQUESTS >= cost;
+        let rent = policy.rent;
+        self.save("state.json", &state)?;
+
+        let k = |n: usize| if n < 1000 { n.to_string() } else { format!("{}K", (n + 500) / 1000) };
+        let range = finished.first().zip(finished.last()).map(|(a, b)| (id_of(a), id_of(b)));
+        let named = range.as_ref().map(|(a, b)| if a == b { a.clone() } else { format!("{a}..{b}") });
+        let (mode, notice) = if urgent {
+            let what = match &named {
+                Some(range) if !was_cooling => format!(" The finished work is {range} (about {} tokens).", k(foldable)),
+                _ => String::new(),
+            };
+            (
+                "urgent",
+                Some(format!(
+                    "<memst_context urgent=\"true\">The conversation is at {} of {} tokens. Before going on, fold finished work with context_fold: replace each stretch that is done with a summary that keeps exact facts (names, numbers, paths, decisions) and what is still open.{what} The originals stay readable with action \"recover\".</memst_context>",
+                    k(request.input),
+                    k(request.window)
+                )),
+            )
+        } else if pays {
+            (
+                "pays",
+                Some(format!(
+                    "<memst_context>The finished work {} (about {} tokens) has now cost more to keep in the conversation than folding it would. Fold it with context_fold: replace it with a summary that keeps exact facts (names, numbers, paths, decisions) and what is still open. The originals stay readable with action \"recover\".</memst_context>",
+                    named.clone().unwrap_or_default(),
+                    k(foldable)
+                )),
+            )
+        } else {
+            ("none", None)
+        };
+        Ok(Advice { mode: mode.to_string(), notice, start_id: range.as_ref().map(|r| r.0.clone()), end_id: range.map(|r| r.1), foldable_tokens: foldable, rent, cost })
     }
 
     /// Counts.

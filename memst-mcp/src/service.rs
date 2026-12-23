@@ -413,6 +413,16 @@ impl MemoryService {
         context.offload(tool, text, threshold.max(200)).map_err(Refusal::Invalid)
     }
 
+    /// Whether folding pays now; see [`crate::context::Context::advise`].
+    pub fn context_advise(&self, session: &str, request: &crate::context::Request) -> Result<crate::context::Advice, Refusal> {
+        if self.scope.read_only {
+            return Err(Refusal::ReadOnly);
+        }
+        let context = self.context(session)?;
+        let _lock = self.dir()?;
+        context.advise(request).map_err(Refusal::Invalid)
+    }
+
     /// Counts for a session's archive.
     pub fn context_stats(&self, session: &str) -> Result<crate::context::Stats, Refusal> {
         Ok(self.context(session)?.stats())

@@ -46,6 +46,20 @@ export interface Settings {
 	/** Shares of the window at which the model is reminded to fold. */
 	foldNotice: number;
 	foldUrgent: number;
+	/**
+	 * When to remind: "share" by share of the window, "cost" when carrying
+	 * the finished work has cost more than folding it would, "never".
+	 */
+	foldPolicy: "share" | "cost" | "never";
+	/** For "cost": prices of input, cached input and output, if the model's are not known to Pi. */
+	foldRates?: [number, number, number];
+	/** For "cost": how much more than its estimated price a fold must have saved. */
+	foldCaution: number;
+}
+
+function rates(value: string | undefined): [number, number, number] | undefined {
+	const parts = (value ?? "").split(",").map(Number);
+	return parts.length === 3 && parts.every((n) => Number.isFinite(n) && n >= 0) && parts[1] > 0 && parts[0] >= parts[1] ? (parts as [number, number, number]) : undefined;
 }
 
 function number(value: string | undefined, fallback: number, low: number, high: number): number {
@@ -74,6 +88,9 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
 		offloadTokens: number(env.MEMST_OFFLOAD_TOKENS, 2500, 0, 1_000_000),
 		foldNotice: number(env.MEMST_FOLD_AT, 0.5, 0.05, 1),
 		foldUrgent: number(env.MEMST_FOLD_URGENT_AT, 0.8, 0.05, 1),
+		foldPolicy: env.MEMST_FOLD_POLICY === "cost" || env.MEMST_FOLD_POLICY === "never" ? env.MEMST_FOLD_POLICY : "share",
+		foldRates: rates(env.MEMST_FOLD_RATES),
+		foldCaution: number(env.MEMST_FOLD_CAUTION, 1, 0.1, 100),
 	};
 }
 
@@ -305,7 +322,17 @@ export default function memst(pi: ExtensionAPI, settings: Settings = settingsFro
 			sent = event.messages;
 			since = [];
 			const usage = ctx.getContextUsage?.();
-			const note = reminder(usage?.tokens, usage?.contextWindow ?? ctx.model?.contextWindow, newTurn, { notice: settings.foldNotice, urgent: settings.foldUrgent });
+			const window = usage?.contextWindow ?? ctx.model?.contextWindow;
+			let note: string | undefined;
+			if (settings.foldPolicy === "cost" && usage?.tokens && window) {
+				// The model's own prices if Pi knows them; the engine's default shape otherwise.
+				const cost = ctx.model?.cost;
+				const known = cost?.cacheRead > 0 && cost.input >= cost.cacheRead ? [cost.input, cost.cacheRead, cost.output] : undefined;
+				const advice = await context("context_advise", { input: usage.tokens, window, caution: settings.foldCaution, ...((settings.foldRates ?? known) ? { rates: settings.foldRates ?? known } : {}) });
+				note = advice.notice ?? undefined;
+			} else if (settings.foldPolicy === "share") {
+				note = reminder(usage?.tokens, window, newTurn, { notice: settings.foldNotice, urgent: settings.foldUrgent });
+			}
 			newTurn = false;
 			if (note) messages.push({ role: "user", content: [{ type: "text", text: note }], timestamp: 0 });
 			void showStatus(ctx);
