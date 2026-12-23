@@ -41,6 +41,10 @@ Where to read more: `docs/ROADMAP.md` (what each sprint did, in detail),
 | 23 | Matching by meaning for stale notes and forgetting | Done: 0 of 30 without the embedder, 27 of 30 with it, on notes changed since in other words |
 | 24 | A plain client's sessions, and the lock | Done; negative: a model asked to record what is said recorded none of eighty facts. A `record` command for clients' hooks was added |
 | 25 | Release 1.2.0 | Done: `dev` merged into `main` and tagged `v1.2.0` (see "The release") |
+| 26 | A session that fits its window: archive and folds | Done: Penro Loop's technique on MemSt's storage; hosts call it, forgetting reaches it |
+| 27 | The Pi plugin folds | Planned |
+| 28 | The dsh plugin | Planned |
+| 29 | When to fold, and whether it pays | Planned |
 
 Future work, not scheduled: **a second client**. Everything was tested with
 Pi and with a plain MCP client we wrote. A client written by someone else

@@ -578,6 +578,27 @@ the macOS target has been removed from the workflow; on a Mac the program
 is built locally. Version 1.1.0 was written up
 in sprint 11 and never tagged; 1.2.0 includes it.
 
+**26. A session that fits its window: archive and folds** *(done)*. The
+technique of Penro Loop (arXiv:2612.27532; Apache-2.0), implemented on
+MemSt's storage: every message of a session archived, finished stretches
+replaced by model-written summaries that point back to their originals,
+large tool output put aside with a preview, and all of it read back on
+request (`memst-mcp/src/context.rs`, `docs/mcp.md`). The transcript stays
+the one copy of what was said, and forgetting reaches the archive, the
+summaries and what was put aside. Hosts call it; it is not a model's tool.
+
+**27. The Pi plugin folds.** The extension rewrites the messages Pi sends,
+puts large tool results aside, and gives the model a tool to find, fold
+and recover. Folding can be switched off. Status text only.
+
+**28. The dsh plugin.** The same for DeepSeek Harness, as a Cordis bundle,
+with memory; no web client.
+
+**29. When to fold, and whether it pays.** A simple trigger (a share of
+the window) against Penro Loop's cache-economic policy, on long sessions,
+with criteria fixed beforehand: cost and task success with folding on and
+off, and whether what was folded is recovered when it is needed.
+
 ## Future work
 
 - **A second client.** Every result on memory in use comes from Pi with

@@ -9,6 +9,7 @@
 //! - [`server`]: JSON-RPC over stdio
 
 pub mod adapter;
+pub mod context;
 pub mod dream;
 mod migrate;
 pub mod note;

@@ -193,3 +193,55 @@ async fn a_client_can_record_what_is_said_without_naming_a_session() {
     call(&adapter, "transcript_append", json!({"session": "mine", "role": "user", "text": "x y z"})).await.unwrap();
     assert!(memory.sessions().unwrap().contains(&"mine".to_string()));
 }
+
+/// A host keeps a session inside its window with calls that are not in the
+/// list of tools a model is shown.
+#[tokio::test]
+async fn a_host_folds_a_session_through_the_adapter() {
+    let dir = tempfile::tempdir().unwrap();
+    let adapter = McpAdapter::connected(service(dir.path(), "alice", false));
+    assert!(!adapter.manifest().tools.iter().any(|tool| tool.name.starts_with("context_")));
+
+    let messages = json!([
+        {"id": "a", "role": "user", "text": "Which port does the staging database use?"},
+        {"id": "b", "role": "assistant", "text": "", "calls": [{"id": "c1", "name": "read", "arguments": "{\"path\":\"staging.yml\"}"}]},
+        {"id": "c", "role": "tool", "text": "db:\n  port: 6543", "result_for": "c1"},
+        {"id": "d", "role": "assistant", "text": "Staging uses port 6543."},
+        {"id": "e", "role": "user", "text": "And production?"},
+    ]);
+    let synced: Value = serde_json::from_str(&call(&adapter, "context_sync", json!({"session": "s1", "messages": messages})).await.unwrap()).unwrap();
+    assert_eq!(synced["items"].as_array().unwrap().len(), 5);
+    assert_eq!(synced["items"][1], json!({"kind": "message", "id": "m000002", "host_id": "b"}));
+
+    let found: Value = serde_json::from_str(&call(&adapter, "context_find", json!({"session": "s1", "queries": ["staging.yml"]})).await.unwrap()).unwrap();
+    assert_eq!((found["hits"][0]["start_id"].as_str(), found["hits"][0]["end_id"].as_str()), (Some("m000002"), Some("m000003")));
+    // With no query: every group, which is how a host lists what could be folded.
+    let all: Value = serde_json::from_str(&call(&adapter, "context_find", json!({"session": "s1"})).await.unwrap()).unwrap();
+    assert_eq!(all["hits"].as_array().unwrap().len(), 4);
+
+    let changes = json!([{"start_id": "m000001", "end_id": "m000004", "text": "Staging database: port 6543 (staging.yml)."}]);
+    let replaced: Value = serde_json::from_str(&call(&adapter, "context_replace", json!({"session": "s1", "changes": changes})).await.unwrap()).unwrap();
+    assert_eq!(replaced["folds"][0]["id"], "f000001");
+    let synced: Value = serde_json::from_str(&call(&adapter, "context_sync", json!({"session": "s1", "messages": messages})).await.unwrap()).unwrap();
+    assert_eq!(synced["items"][0]["kind"], "fold");
+    assert!(synced["items"][0]["text"].as_str().unwrap().contains("port 6543"));
+    assert_eq!(synced["items"][1], json!({"kind": "message", "id": "m000005", "host_id": "e"}));
+
+    let recovered: Value = serde_json::from_str(&call(&adapter, "context_recover", json!({"session": "s1", "id": "f000001"})).await.unwrap()).unwrap();
+    assert!(recovered["text"].as_str().unwrap().contains("db:\n  port: 6543"));
+    let status: Value = serde_json::from_str(&call(&adapter, "context_status", json!({"session": "s1"})).await.unwrap()).unwrap();
+    assert_eq!((status["messages"].as_u64(), status["folds"].as_u64()), (Some(5), Some(1)));
+
+    let long = "result line\n".repeat(2000);
+    let put: Value = serde_json::from_str(&call(&adapter, "context_offload", json!({"session": "s1", "tool": "bash", "text": long})).await.unwrap()).unwrap();
+    assert_eq!(put["offloaded"]["id"], "t000001");
+    let small: Value = serde_json::from_str(&call(&adapter, "context_offload", json!({"session": "s1", "text": "ok"})).await.unwrap()).unwrap();
+    assert!(small["offloaded"].is_null());
+
+    // Checked like a tool's arguments; refused for a reader.
+    assert!(call(&adapter, "context_sync", json!({"session": "s1", "messages": [], "owner": "bob"})).await.unwrap_err().contains("unknown argument"));
+    assert!(call(&adapter, "context_replace", json!({"session": "s1", "changes": [{"start_id": "m000005", "text": "x"}]})).await.unwrap_err().contains("latest message"));
+    let reader = McpAdapter::connected(service(dir.path(), "alice", true));
+    assert!(call(&reader, "context_replace", json!({"session": "s1", "changes": changes})).await.is_err());
+    assert!(call(&reader, "context_recover", json!({"session": "s1", "id": "f000001"})).await.is_ok());
+}

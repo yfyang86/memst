@@ -1,0 +1,11 @@
+MemSt
+Copyright the MemSt authors
+
+This product includes an implementation of a technique described by, and
+first implemented in, Penro Loop (https://github.com/muzhi-xie/penro-loop),
+Copyright Xiangjin Xie, licensed under the Apache License, Version 2.0:
+keeping a session inside its context window by archiving its messages,
+replacing finished stretches with summaries that point back to their
+originals, and putting large tool output aside. See memst-mcp/src/context.rs
+and "Penro Loop: The Endless Ascent Inside a Finite Context Window",
+arXiv:2612.27532. No source file of Penro Loop is copied here.
