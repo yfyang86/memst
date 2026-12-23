@@ -258,10 +258,11 @@ impl McpAdapter {
             return Err("this MemSt server is not connected to a store. Start it with a store and an owner.".to_string());
         };
         let manifest = self.manifest();
-        let Some(definition) = manifest.tools.iter().find(|t| t.name == call.name) else {
-            return Err(format!("unknown tool: {}", call.name));
+        let schema = match manifest.tools.iter().find(|t| t.name == call.name) {
+            Some(definition) => definition.input_schema.clone(),
+            None => host_call_schema(&call.name).ok_or_else(|| format!("unknown tool: {}", call.name))?,
         };
-        let args = Arguments::check(&call.arguments, &definition.input_schema)?;
+        let args = Arguments::check(&call.arguments, &schema)?;
         let refused = |refusal: Refusal| refusal.to_string();
         match call.name.as_str() {
             "memory_context" => service.index().map_err(refused),
@@ -434,6 +435,52 @@ impl McpAdapter {
                 let number = service.record(session, role, args.text("text")?).map_err(refused)?;
                 Ok(format!("Recorded as entry {number}."))
             }
+            // For a host's own code, not for a model: these are not in the
+            // list of tools. A harness that can rewrite the messages it
+            // sends calls them to keep a session inside its window; see
+            // `crate::context`. Replies are JSON.
+            "context_sync" => {
+                let messages: Vec<crate::context::HostMessage> =
+                    serde_json::from_value(args.0.get("messages").cloned().unwrap_or(Value::Null)).map_err(|e| format!("\"messages\" is a list of messages: {e}"))?;
+                let items = service.context_sync(args.text("session")?, &messages).map_err(refused)?;
+                Ok(json!({ "items": items }).to_string())
+            }
+            "context_find" => {
+                let hits = service.context_find(args.text("session")?, &if args.0.contains_key("queries") { args.strings("queries")? } else { Vec::new() }).map_err(refused)?;
+                Ok(json!({ "hits": hits }).to_string())
+            }
+            "context_replace" => {
+                let changes: Vec<crate::context::Change> =
+                    serde_json::from_value(args.0.get("changes").cloned().unwrap_or(Value::Null)).map_err(|e| format!("\"changes\" is a list of changes: {e}"))?;
+                let session = args.text("session")?;
+                let folds = service.context_replace(session, &changes).map_err(refused)?;
+                // Each fold with its text as it is shown, for a host that
+                // stores the fold in its own session log.
+                let view = service.context_view(session).map_err(refused)?;
+                let shown = |id: &str| view.iter().find_map(|item| match item {
+                    crate::context::Item::Fold { id: fold, text } if fold == id => Some(text.clone()),
+                    _ => None,
+                });
+                Ok(json!({ "folds": folds.iter().map(|f| json!({ "id": f.id, "replaced": f.sources, "replaced_tokens": f.replaced_tokens, "text": shown(&f.id) })).collect::<Vec<_>>() }).to_string())
+            }
+            "context_recover" => {
+                let (text, total) = service
+                    .context_recover(args.text("session")?, args.text("id")?, args.optional_text("to")?, args.integer("offset", 0)?, args.integer("budget", 2000)?, &if args.0.contains_key("queries") { args.strings("queries")? } else { Vec::new() })
+                    .map_err(refused)?;
+                Ok(json!({ "text": text, "total_chars": total }).to_string())
+            }
+            "context_offload" => {
+                let put = service.context_offload(args.text("session")?, args.optional_text("tool")?.unwrap_or("tool"), args.text("text")?, args.integer("threshold", 2500)?).map_err(refused)?;
+                Ok(json!({ "offloaded": put }).to_string())
+            }
+            "context_advise" => {
+                let mut fields = args.0.clone();
+                let session = args.text("session")?.to_string();
+                fields.remove("session");
+                let request: crate::context::Request = serde_json::from_value(Value::Object(fields)).map_err(|e| format!("input and window are numbers of tokens, rates three prices: {e}"))?;
+                Ok(serde_json::to_string(&service.context_advise(&session, &request).map_err(refused)?).map_err(|e| e.to_string())?)
+            }
+            "context_status" => Ok(serde_json::to_string(&service.context_stats(args.text("session")?).map_err(refused)?).map_err(|e| e.to_string())?),
             other => Err(format!("unknown tool: {other}")),
         }
     }
@@ -454,6 +501,24 @@ impl McpAdapter {
     pub fn manifest(&self) -> McpManifest {
         McpManifest::for_scope(self.service.as_ref().is_some_and(|s| s.scope().read_only))
     }
+}
+
+/// The calls a host's own code makes to keep a session inside its window.
+/// They are not in the list of tools, which is what a model is shown: a
+/// model cannot use them without a host that rewrites the messages it
+/// sends. The arguments each takes, for the same checking as a tool's.
+fn host_call_schema(name: &str) -> Option<Value> {
+    let (properties, required): (&[&str], &[&str]) = match name {
+        "context_sync" => (&["session", "messages"], &["session", "messages"]),
+        "context_find" => (&["session", "queries"], &["session"]),
+        "context_replace" => (&["session", "changes"], &["session", "changes"]),
+        "context_recover" => (&["session", "id", "to", "offset", "budget", "queries"], &["session", "id"]),
+        "context_offload" => (&["session", "tool", "text", "threshold"], &["session", "text"]),
+        "context_status" => (&["session"], &["session"]),
+        "context_advise" => (&["session", "input", "window", "rates", "caution"], &["session", "input", "window"]),
+        _ => return None,
+    };
+    Some(json!({ "properties": properties.iter().map(|p| (p.to_string(), json!({}))).collect::<serde_json::Map<String, Value>>(), "required": required }))
 }
 
 /// Tool arguments, checked against the tool's schema before use.

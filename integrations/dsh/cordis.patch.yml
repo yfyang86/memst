@@ -1,0 +1,9 @@
+# The MemSt plugin for DeepSeek Harness (dsh). Install with:
+#   dsh plugin --profile <profile> add /path/to/memst/integrations/dsh
+# Settings go in the profile's own cordis.patch.yml, as
+#   - id: memst
+#     config: { store: ~/.memst, owner: me }
+# or in the environment (MEMST_STORE, MEMST_OWNER, ...). See README.md.
+- insert:
+    - id: memst
+      name: memst-dsh

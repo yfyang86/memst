@@ -292,6 +292,151 @@ impl MemoryService {
         Ok(())
     }
 
+    // ----- keeping a session inside its window -----
+
+    fn context(&self, session: &str) -> Result<crate::context::Context, Refusal> {
+        crate::context::Context::open(&self.root, session).map_err(Refusal::Invalid)
+    }
+
+    /// Reads a transcript entry's text by its number, for the archive of a
+    /// session, which keeps what the user and the assistant said there.
+    fn transcript_reader(&self, session: &str) -> impl Fn(usize) -> Option<String> {
+        let turns = self.transcript(session).unwrap_or_default();
+        move |number| number.checked_sub(1).and_then(|i| turns.get(i)).map(|turn| turn.text.clone())
+    }
+
+    /// Take in a host's whole list of messages for a session and return
+    /// what to show the model in its place. See [`crate::context`].
+    ///
+    /// New messages are archived. What the user and the assistant said goes
+    /// to the session's transcript, as [`record`](Self::record) puts it
+    /// there, so a host that syncs does not record as well.
+    pub fn context_sync(&self, session: &str, messages: &[crate::context::HostMessage]) -> Result<Vec<crate::context::Item>, Refusal> {
+        if self.scope.read_only {
+            return Err(Refusal::ReadOnly);
+        }
+        let context = self.context(session)?;
+        let _lock = self.dir()?;
+        // What was forgotten in this session is not archived when a tool
+        // output or a call repeats it. (Spoken text is checked by `record`.)
+        let forgotten = self.forgotten.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let messages: Vec<crate::context::HostMessage> = messages
+            .iter()
+            .cloned()
+            .map(|mut message| {
+                let has = |text: &str| {
+                    let lowered = text.to_lowercase();
+                    forgotten.iter().any(|p| lowered.contains(p))
+                };
+                if has(&message.text) {
+                    message.text = REMOVED.to_string();
+                }
+                for call in &mut message.calls {
+                    if has(&call.arguments) {
+                        call.arguments = REMOVED.to_string();
+                    }
+                }
+                message
+            })
+            .collect();
+        let mut failed = None;
+        let items = context
+            .sync(&messages, |role, text| match self.record(session, role, text) {
+                Ok(entry) => Some(entry),
+                Err(refusal) => {
+                    failed.get_or_insert(refusal);
+                    None
+                }
+            })
+            .map_err(Refusal::Invalid)?;
+        match failed {
+            // Too long for a transcript entry, say: it is kept in the archive instead.
+            Some(Refusal::Limit(_)) | None => Ok(items),
+            Some(other) => Err(other),
+        }
+    }
+
+    /// The groups of a session's current view that contain any of `queries`.
+    pub fn context_find(&self, session: &str, queries: &[String]) -> Result<Vec<crate::context::Hit>, Refusal> {
+        Ok(self.context(session)?.find(queries, &self.transcript_reader(session)))
+    }
+
+    /// Replace stretches of a session's current view with summaries.
+    pub fn context_replace(&self, session: &str, changes: &[crate::context::Change]) -> Result<Vec<crate::context::Fold>, Refusal> {
+        let outcome = (|| {
+            if self.scope.read_only {
+                return Err(Refusal::ReadOnly);
+            }
+            for change in changes {
+                if let Some(text) = &change.text {
+                    // A summary is shown to the model on every later request.
+                    // One that reads like an instruction is refused, as a
+                    // note that does would be set aside.
+                    let reasons = instruction_like(text);
+                    if self.policy.screening != Screening::Off && !reasons.is_empty() {
+                        return Err(Refusal::InstructionLike(reasons.join("; ")));
+                    }
+                    if text.chars().count() > self.policy.max_chars {
+                        return Err(Refusal::Limit(format!("a summary may be at most {} characters", self.policy.max_chars)));
+                    }
+                }
+            }
+            let context = self.context(session)?;
+            let _lock = self.dir()?;
+            context.replace(changes).map_err(Refusal::Invalid)
+        })();
+        self.audit("context_replace", outcome.clone().map(|_| None), outcome.as_ref().ok().map(|folds| format!("{} fold(s) in session {session}", folds.len())));
+        outcome
+    }
+
+    /// A session's conversation as it is to be shown now, from the last sync.
+    pub fn context_view(&self, session: &str) -> Result<Vec<crate::context::Item>, Refusal> {
+        Ok(self.context(session)?.view())
+    }
+
+    /// The originals behind a fold, a message or an offloaded output.
+    pub fn context_recover(&self, session: &str, id: &str, to: Option<&str>, offset: usize, budget: usize, queries: &[String]) -> Result<(String, usize), Refusal> {
+        self.context(session)?.recover(id, to, offset, budget.clamp(50, 50_000), queries, &self.transcript_reader(session)).map_err(Refusal::Invalid)
+    }
+
+    /// Put a large tool output aside, if it is over `threshold` tokens.
+    pub fn context_offload(&self, session: &str, tool: &str, text: &str, threshold: usize) -> Result<Option<crate::context::Offloaded>, Refusal> {
+        if self.scope.read_only {
+            return Err(Refusal::ReadOnly);
+        }
+        let lowered = text.to_lowercase();
+        if self.forgotten.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|p| lowered.contains(p)) {
+            return Ok(None); // not written to disk; the host shows it once and it is gone
+        }
+        let context = self.context(session)?;
+        let _lock = self.dir()?;
+        context.offload(tool, text, threshold.max(200)).map_err(Refusal::Invalid)
+    }
+
+    /// Whether folding pays now; see [`crate::context::Context::advise`].
+    pub fn context_advise(&self, session: &str, request: &crate::context::Request) -> Result<crate::context::Advice, Refusal> {
+        if self.scope.read_only {
+            return Err(Refusal::ReadOnly);
+        }
+        let context = self.context(session)?;
+        let _lock = self.dir()?;
+        context.advise(request).map_err(Refusal::Invalid)
+    }
+
+    /// Counts for a session's archive.
+    pub fn context_stats(&self, session: &str) -> Result<crate::context::Stats, Refusal> {
+        Ok(self.context(session)?.stats())
+    }
+
+    /// The sessions that have an archive.
+    fn context_sessions(&self) -> Vec<String> {
+        let mut sessions: Vec<String> = fs::read_dir(self.root.join("context"))
+            .map(|entries| entries.flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|s| crate::context::valid_session(s)).collect())
+            .unwrap_or_default();
+        sessions.sort();
+        sessions
+    }
+
     /// The session this service records under when a client names none:
     /// one per run of the server, named by when it started.
     pub fn session_id(&self) -> &str {
@@ -701,6 +846,11 @@ impl MemoryService {
                     self.purge_pages_citing(&dir, &format!("session:{session}#"))?;
                 }
             }
+            // The archives of sessions hold tool calls, tool output and
+            // summaries that the transcripts do not.
+            for session in self.context_sessions() {
+                removed += self.context(&session)?.forget_said(&phrases).map_err(Refusal::Store)?;
+            }
             let _ = fs::remove_file(self.pending_path());
             self.forgotten_subjects.lock().unwrap_or_else(|e| e.into_inner()).push(content_terms(&phrases.join(" ")));
             let mut forgotten = self.forgotten.lock().unwrap_or_else(|e| e.into_inner());
@@ -1042,6 +1192,7 @@ impl MemoryService {
                 let dir = self.dir()?;
                 self.purge_pages_citing(&dir, &format!("session:{session}#"))?;
                 let _ = fs::remove_file(self.pending_path());
+                self.context(session)?.forget().map_err(Refusal::Store)?;
                 self.write_index(&dir)?;
                 self.prune_vectors(&dir)
             })

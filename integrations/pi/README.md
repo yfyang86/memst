@@ -47,6 +47,11 @@ Environment variables, all optional:
 | `MEMST_READ_ONLY` | `1`: read memory, never change it, record nothing | off |
 | `MEMST_SCREENING` | What happens to a note that reads like an instruction: `quarantine`, `reject` or `off` | `quarantine` |
 | `MEMST_RECORD` | `0`: keep no transcript | on |
+| `MEMST_FOLD` | `0`: do not fold the session (see below) | on |
+| `MEMST_OFFLOAD_TOKENS` | Tool output over this many tokens is put aside and a preview sent; `0` for never | `2500` |
+| `MEMST_FOLD_AT`, `MEMST_FOLD_URGENT_AT` | Shares of the context window at which the model is reminded to fold: at the start of a turn, and before every request | `0.5`, `0.8` |
+| `MEMST_FOLD_POLICY` | When to remind: `share` (the two shares above), `cost` (when carrying the finished work has cost more than folding it would), `never` | `share` |
+| `MEMST_FOLD_RATES`, `MEMST_FOLD_CAUTION` | For `cost`: the prices of input, cached input and output as `a,b,c` (Pi's own for the model if it has them, else 10,1,50), and how many times its estimated price a fold must have saved | none, `1` |
 
 Use a different `MEMST_OWNER` or `MEMST_STORE` per project if you do not want
 one project's notes in another's sessions.
@@ -98,6 +103,55 @@ see first.
   store. Set `MEMST_RECORD=0` to keep none, or delete a session's file from
   `<store>/memory/<owner>/transcripts/`.
 
+## A session that fits its window
+
+A long session outgrows the model's context window, and Pi's own remedy is
+to summarise the early part and drop it. With this extension the session is
+kept inside the window without dropping anything:
+
+- Every message is archived in the store as it is sent.
+- The model has a tool, `context_fold`. With it the model finds finished
+  stretches of the conversation and replaces each with a summary of its
+  own; from then on Pi sends the summary in place of those messages.
+- A tool output over `MEMST_OFFLOAD_TOKENS` is put aside, and the model is
+  sent its first and last lines with the id to read the rest.
+- Nothing is lost: `context_fold` with `recover` returns the original
+  messages behind a summary, or an output that was put aside.
+- When the conversation passes half the window the model is reminded, at
+  the start of a turn, that it can fold; past four fifths, before every
+  request. The reminder is attached to the request and not stored.
+
+`/memory context` shows what this session has archived, folded and put
+aside, and the footer shows the same in one line. Pi's session file is not
+changed: it keeps every message, and Pi's own compaction still runs if the
+window fills anyway.
+
+What the user asks to have forgotten is removed from the archive, the
+summaries and the outputs put aside, as from the transcripts. Folding is
+off when memory is read-only and when `MEMST_RECORD=0`, since the archive
+is a record of what was said; `MEMST_FOLD=0` turns it off by itself, and
+then the extension records the transcript as before.
+
+The technique is Penro Loop's (Xiangjin Xie, arXiv:2612.27532,
+<https://github.com/muzhi-xie/penro-loop>), implemented on MemSt's storage;
+see `docs/mcp.md`, "Keeping a long session inside its window". Its
+controller, which works out from cache prices when folding pays, is not
+here: the reminder is by share of the window only.
+
+### Whether folding pays
+
+Measured once, with Pi and `deepseek-flash`
+([report](../../benchmarks/results/folding/REPORT.md)): a folded session
+lost no answers, and every detail asked for from folded work was read back
+correctly. It did not cost less. Where cached input is very cheap, as with
+that model, carrying a session of fifty thousand tokens costs less than
+the folds do, so by default the model is reminded to fold only by share of
+the window. `MEMST_FOLD_POLICY=cost` reminds by cost; told that cached
+input is a tenth of input, it came out slightly ahead of not folding in
+one round of three runs. To read a detail back, `recover` with `queries`
+returns the matching lines only; reading back a whole fold costs as much
+as it saved.
+
 ## Tests
 
 ```bash
@@ -114,3 +168,15 @@ MEMST_BIN=target/debug/memst integrations/pi/test/live-recall.sh --model <provid
 runs two real sessions and checks that the second recalls what the first was
 told. This was run with Pi 0.73.1 and passes; it needs a model and so is not
 part of CI.
+
+```bash
+MEMST_BIN=target/debug/memst integrations/pi/test/live-fold.sh --model <provider/model>
+```
+
+runs one real session of four prompts: work that prints a 900-line log, a
+request to fold it, and a question about a line of the log that the summary
+left out. Run with Pi 0.73.1 and DeepSeek's `deepseek-flash`, it passes: the
+log's output was put aside, the model folded ten messages into one summary,
+and it answered the last question by recovering the fold. That is one run
+of one session in which the model was told to fold; whether a model folds
+well unprompted is sprint 29's question.

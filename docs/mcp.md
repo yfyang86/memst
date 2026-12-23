@@ -459,6 +459,67 @@ on that subject are not recorded either, since a confirmation tends to
 restate what was removed. A session's transcript can also be deleted whole. What deletion means across the rest of MemSt is
 in [deletion-design.md](deletion-design.md).
 
+## Keeping a long session inside its window
+
+A harness shows the model the whole conversation on every request, and a
+long session outgrows the window. MemSt can keep it inside: every message
+is archived as it arrives, the model replaces finished stretches with a
+summary of its own (a *fold*), and each fold says how to read the originals
+it stands for. A large tool output can be put aside the same way, leaving a
+preview. What the model sees gets shorter. Nothing that was said is gone,
+which is the sense in which this is lossless: a summary loses detail, and
+the detail is one call away.
+
+The technique is Penro Loop's (Xiangjin Xie, arXiv:2612.27532,
+<https://github.com/muzhi-xie/penro-loop>, Apache-2.0), implemented again
+on MemSt's storage. Two things differ on purpose. What the user and the
+assistant said is kept once, in the session's transcript, where
+`memory_search` and the offline pass already read it; the archive refers to
+it and holds only what the transcript does not (tool calls, tool output,
+the order of things). And **forgetting reaches it**: `memory_forget` with
+`phrases` removes the words from archived tool calls and output, from
+summaries, and from output that was put aside, as it does from
+transcripts; forgetting a session removes its archive. Penro Loop's
+controller, which decides *when* folding pays for itself from cache
+prices, is not included yet (sprint 29).
+
+This needs a host that can rewrite the messages it sends, so it is done by
+the host's plugin, not by the model through MCP: a model in a plain MCP
+client cannot change what its client sends. The calls are made as
+`tools/call` and are not in the list of tools:
+
+| Call | What it does |
+|------|--------------|
+| `context_sync` `{session, messages}` | Takes the host's whole list (`id`, `role`, `text`, `calls`, `result_for`), archives what is new, and returns what to send instead: messages by id, and folds as text |
+| `context_find` `{session, queries?}` | The groups of the current view containing any of the words: what could be folded, with the ids to name |
+| `context_replace` `{session, changes}` | Replaces ranges (`start_id`, `end_id`, `text`, or `text: null` to drop) with summaries |
+| `context_recover` `{session, id, to?, offset?, budget?, queries?}` | The originals behind a fold (`f…`), a message or range (`m…`), or an output put aside (`t…`). With `queries`, only the lines containing any of the words, each with its neighbours |
+| `context_offload` `{session, tool?, text, threshold?}` | Puts a tool output aside if it is over the threshold (2,500 tokens by default) and returns a preview |
+| `context_status` `{session}` | Counts, and the tokens archived and shown |
+| `context_advise` `{session, input, window, rates?, caution?}` | Whether folding pays now. Call once per request with the last request's input tokens and the window; `rates` are the prices of input, cached input and output (default 10, 1, 50). Returns `mode` (`none`, `pays`, `urgent`), a `notice` for the model, the range of finished work, and the two amounts compared |
+
+Rules a replace keeps: a range is whole groups (a tool call goes with its
+result); a group still waiting for a result cannot be folded; the user's
+latest message stays; ranges do not overlap; all changes are made or none.
+A fold can take earlier folds in, and recovering it still reaches the
+original messages. A summary is shown on every later request, so one that
+reads like an instruction is refused, as a note that does is set aside;
+shown, it is fenced and marked as a record.
+
+A host that syncs does not also record: `context_sync` puts what was said
+into the transcript itself. Files are under
+`memory/<owner>/context/<session>/`.
+
+There are two kinds of host. One sends its whole conversation on every
+request and lets a plugin rewrite it on the way out (Pi): it sends every
+message every time, and is told which to leave out. The other derives each
+request from its own session log (dsh): a fold has to be written to that
+log, after which the host sends the fold and no longer the messages it
+replaced. Such a host marks the fold in its list with `fold: "<id>"`, and
+`context_replace` returns each fold's text as it is to be shown, for the
+host to store. Both are in this repository: `integrations/pi` and
+`integrations/dsh`.
+
 ## Limits
 
 - The server reads every note once for each operation, so operations take

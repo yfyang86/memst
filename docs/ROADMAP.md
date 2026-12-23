@@ -578,6 +578,58 @@ the macOS target has been removed from the workflow; on a Mac the program
 is built locally. Version 1.1.0 was written up
 in sprint 11 and never tagged; 1.2.0 includes it.
 
+**26. A session that fits its window: archive and folds** *(done)*. The
+technique of Penro Loop (arXiv:2612.27532; Apache-2.0), implemented on
+MemSt's storage: every message of a session archived, finished stretches
+replaced by model-written summaries that point back to their originals,
+large tool output put aside with a preview, and all of it read back on
+request (`memst-mcp/src/context.rs`, `docs/mcp.md`). The transcript stays
+the one copy of what was said, and forgetting reaches the archive, the
+summaries and what was put aside. Hosts call it; it is not a model's tool.
+
+**27. The Pi plugin folds** *(done)*. The extension rewrites the messages
+Pi sends, puts large tool results aside, and gives the model a tool,
+`context_fold`, to find, fold and recover; it reminds the model by share
+of the window. Folding can be switched off. Status text only. One live
+session with Pi 0.73.1 and `deepseek-flash` passes
+(`integrations/pi/test/live-fold.sh`): the model, asked to, folded ten
+messages and later answered from the recovered originals.
+
+**28. The dsh plugin** *(done)*. `integrations/dsh`: a plugin for DeepSeek
+Harness with the memory tools, the index at the start of a session,
+`context_fold`, tool output put aside, reminders and `/memory`; no web
+client. dsh derives each request from its session log, so a fold is
+written to that log as a replacement, and the engine takes a fold back
+from a host in place of the messages it stands for. One live session with
+dsh 0.3.0-rc.4 and `deepseek-flash` passes
+(`integrations/dsh/test/live-fold.sh`). Found on the way: dsh sends its
+session log to DeepSeek with model requests by default, which includes
+what a plugin writes to the session; the README says how to turn it off.
+
+**29. When to fold, and whether it pays** *(done)*. The engine can say
+when folding pays (`context_advise`): finished work pays rent on every
+request, a fold has a price, and a fold is advised when the rent paid
+reaches the price. That is the core of Penro Loop's controller without
+its learned estimates; both plugins take it as `MEMST_FOLD_POLICY=cost`.
+`benchmarks/folding` compared no folding, the share-of-window reminder
+and the cost policy at two price lists, criteria committed first
+([report](../benchmarks/results/folding/REPORT.md)). Nothing was lost:
+every arm answered 18 of 18 questions in both rounds, and every question
+answered from the archive (33 over both rounds) was answered right. It
+did not pay: at the prices listed for the model, where cached input is a
+fiftieth of input, every folding arm cost more than not folding, so the
+default reminder stays the share of the window. The first round showed
+the model reading back whole folds; `recover` now takes words and returns
+only the lines with them, after which, in a second round, the cost policy
+told that cached input is a tenth of input cost 0.93 of not folding.
+
+Not done, and next if this is taken further: the policy's price of a fold
+leaves out the expected cost of reading folded work back and the chance
+that the session ends before a fold has paid, both of which Penro Loop
+estimates during the session; sessions several times longer are needed to
+test them; and a session that does not fit its window without folding
+has not been measured at all.
+
 ## Future work
 
 - **A second client.** Every result on memory in use comes from Pi with
