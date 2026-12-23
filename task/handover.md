@@ -189,6 +189,14 @@ section in `Release Note.md`; the Pi package is 0.2.0. To release it, tag
 git checkout main && git pull && git tag -a v1.3.0 -m "MemSt 1.3.0" && git push origin v1.3.0
 ```
 
+The first `v1.3.0` tag was pushed on the commit before the version was set,
+so its archive was built from source that says 1.2.0, and on `ubuntu-latest`,
+so it needs glibc 2.43. The workflow now builds on `ubuntu-24.04`, refuses a
+tag that does not match the workspace version, and fails if the program
+needs a C library newer than 2.39. To replace that release: delete it on
+GitHub, delete the tag (`git push origin :refs/tags/v1.3.0`), and tag
+`main` again with the command above.
+
 Version 1.2.0. The commands that made it, for the next one:
 
 ```bash
