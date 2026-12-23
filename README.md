@@ -348,6 +348,8 @@ maturin develop --release && python -m pytest memst-py/tests -v
 - Research context (agent memory, 2025–2026): `docs/research/`
 - Latest project review: `CodeReview/CR-20261114.md`
 - Roadmap and sprint status: `docs/ROADMAP.md`
+- Release notes: `Release Note.md`
+- Agent memory over MCP, and keeping a long session inside its window: `docs/mcp.md`
 - Web server and UI: `apps/README.md`
 
 ## Feature Roadmap

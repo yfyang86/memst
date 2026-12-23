@@ -1,6 +1,6 @@
 {
   "name": "memst-pi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MemSt memory for the Pi coding agent: notes with history, an index in every session, and a searchable record of earlier sessions",
   "license": "Apache-2.0",
   "keywords": ["pi-package", "memory", "memst"],

@@ -1,5 +1,98 @@
 # MemSt Release Notes
 
+## v1.3.0 - A long session that fits its context window
+
+*Release Date: 2026-12-23*
+
+An agent's session can now be kept inside its context window without
+losing what was in it. The technique is that of
+[Penro Loop](https://github.com/muzhi-xie/penro-loop) (Xiangjin Xie,
+arXiv:2612.27532, Apache-2.0; see `NOTICE`), built on MemSt's own storage
+so that the transcript stays the one record and forgetting reaches all of
+it.
+
+### Folding a session
+
+- **Every message of a session is archived**, under
+  `memory/<owner>/context/<session>/`. What the user and the assistant
+  said is stored once, in the transcript.
+- **The model replaces finished work with a summary of its own**
+  (a fold). The summary is shown in place of the messages it stands for,
+  marked as a record and not an instruction. A tool call stays with its
+  result, work in progress cannot be folded, the user's latest message
+  stays, and a summary that reads like an instruction is refused. Folds
+  can be folded again.
+- **Nothing is lost by folding.** `recover` returns the originals behind a
+  fold, a message or a range. Given words, it returns only the lines that
+  contain them, which is the cheap way to look up one detail.
+- **Large tool output is put aside** (over 2,500 tokens by default) and a
+  preview with its beginning and end is shown instead; the rest is read
+  back the same way.
+- **Forgetting reaches all of it**: the archive, tool-call arguments, the
+  summaries and the output put aside. Forgetting a session removes its
+  archive.
+- **For hosts**, six calls over MCP that are not offered to the model:
+  `context_sync`, `context_find`, `context_replace`, `context_recover`,
+  `context_offload`, `context_status`; and `context_advise`, below. See
+  "Keeping a long session inside its window" in `docs/mcp.md`.
+
+### Plugins
+
+- **Pi** (`integrations/pi`, now 0.2.0): the extension folds as well as
+  remembers. The model gets a `context_fold` tool (find, replace,
+  recover); `/memory context` and the footer show what is archived and
+  shown. Off with `MEMST_FOLD=0`, for a reader, or when no transcript is
+  kept.
+- **DeepSeek Harness** (`integrations/dsh`, new, 0.1.0): the memory tools,
+  the index at the start of a session, `context_fold`, tool output put
+  aside, reminders and `/memory`. No web client. dsh builds each request
+  from its session log, so a fold is written to that log in place of what
+  it replaces.
+
+### When to fold
+
+- **By share of the window** (the default): the model is reminded at half
+  the window once per turn and at four fifths on every request
+  (`MEMST_FOLD_AT`, `MEMST_FOLD_URGENT_AT`).
+- **By cost** (`MEMST_FOLD_POLICY=cost`): finished work is read from the
+  provider's cache again on every request; a fold costs a request, the
+  summary's output and a rewrite of what follows it in the cache. The
+  model is reminded once the first has added up to the second
+  (`context_advise`). This is the core rule of Penro Loop's controller
+  without its learned estimates.
+- **Measured** (`benchmarks/folding`, criteria committed before the first
+  run; report in `benchmarks/results/folding/REPORT.md`): with Pi and
+  `deepseek-flash`, four arms, three runs each, two rounds. No answer was
+  lost: every arm answered 18 of 18 questions in both rounds, and all 33
+  questions answered from the archive were right. Folding did not cost
+  less at that model's listed prices (1.12 to 1.74 times the cost of not
+  folding), which is why the share of the window stays the default. In
+  the second round, after `recover` by words was added, the cost policy
+  told that cached input is a tenth of input cost 0.93 of not folding;
+  that is one round, measured after a change.
+
+### Other changes
+
+- The release workflow builds for Linux x86-64 only. On a Mac, build with
+  `cargo build --release -p memst-cli`.
+- CI runs the dsh plugin's tests beside the Pi extension's.
+
+### Known limits
+
+- The cost policy leaves out the cost of reading folded work back and the
+  chance that a session ends before a fold has paid for itself.
+- A session that does not fit its window without folding has not been
+  measured; the plugins' live tests show the mechanics only.
+- Forgetting does not reach dsh's own session log, which a plugin cannot
+  rewrite. dsh also uploads that log to DeepSeek by default; the plugin's
+  README says how to turn that off.
+- dsh was tested at 0.3.0-rc.4 on Node 22, older than it asks for.
+
+### Upgrading
+
+Nothing to migrate. A store written by 1.2.0 is read as it is; the
+`context/` folders appear when a host first folds.
+
 ## v1.2.0 - Memory that is read well, searched by meaning, and can forget
 
 *Release Date: 2026-11-21*
