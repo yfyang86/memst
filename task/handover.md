@@ -42,7 +42,7 @@ Where to read more: `docs/ROADMAP.md` (what each sprint did, in detail),
 | 24 | A plain client's sessions, and the lock | Done; negative: a model asked to record what is said recorded none of eighty facts. A `record` command for clients' hooks was added |
 | 25 | Release 1.2.0 | Done: `dev` merged into `main` and tagged `v1.2.0` (see "The release") |
 | 26 | A session that fits its window: archive and folds | Done: Penro Loop's technique on MemSt's storage; hosts call it, forgetting reaches it |
-| 27 | The Pi plugin folds | Planned |
+| 27 | The Pi plugin folds | Done: `context_fold` in Pi, tool output put aside, reminder by share of the window; one live session passes |
 | 28 | The dsh plugin | Planned |
 | 29 | When to fold, and whether it pays | Planned |
 

@@ -29,6 +29,7 @@ import { randomUUID } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { ABOUT_FOLDING, hostMessages, type Item, rebuild, reminder, statusLine } from "../src/fold.ts";
 
 export interface Settings {
 	bin: string;
@@ -38,6 +39,18 @@ export interface Settings {
 	screening: string;
 	embedder: string;
 	record: boolean;
+	/** Keep the session inside its window: archive, folds, tool output put aside. */
+	fold: boolean;
+	/** Tool output over this many tokens is put aside; 0 for never. */
+	offloadTokens: number;
+	/** Shares of the window at which the model is reminded to fold. */
+	foldNotice: number;
+	foldUrgent: number;
+}
+
+function number(value: string | undefined, fallback: number, low: number, high: number): number {
+	const parsed = Number(value);
+	return value !== undefined && value !== "" && Number.isFinite(parsed) && parsed >= low && parsed <= high ? parsed : fallback;
 }
 
 /** Read the settings from the environment. */
@@ -57,6 +70,10 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
 		screening: env.MEMST_SCREENING || "quarantine",
 		embedder: env.MEMST_EMBEDDER || "none",
 		record: env.MEMST_RECORD !== "0",
+		fold: env.MEMST_FOLD !== "0" && env.MEMST_READ_ONLY !== "1",
+		offloadTokens: number(env.MEMST_OFFLOAD_TOKENS, 2500, 0, 1_000_000),
+		foldNotice: number(env.MEMST_FOLD_AT, 0.5, 0.05, 1),
+		foldUrgent: number(env.MEMST_FOLD_URGENT_AT, 0.8, 0.05, 1),
 	};
 }
 
@@ -199,6 +216,35 @@ export default function memst(pi: ExtensionAPI, settings: Settings = settingsFro
 	let session = randomUUID();
 	let recording: Promise<unknown> = Promise.resolve();
 	let warned = false;
+	// Folding: the messages of the last request, and those that came since.
+	// Never for a reader: archiving writes. And not when the user asked for
+	// no record of what is said, since the archive is one.
+	const foldOn = settings.fold && !settings.readOnly && settings.record;
+	let folding = foldOn;
+	let sent: any[] = [];
+	let since: any[] = [];
+	let newTurn = false;
+
+	/** Call a context operation; its reply is JSON. */
+	const context = async (name: string, args: Record<string, unknown>): Promise<any> => {
+		const reply = await client.call(name, { session, ...args });
+		if (reply.isError) throw new Error(reply.text);
+		return JSON.parse(reply.text);
+	};
+	const showStatus = async (ctx: any) => {
+		if (!ctx?.hasUI || !ctx.ui?.setStatus) return;
+		try {
+			ctx.ui.setStatus("memst", statusLine(await context("context_status", {})));
+		} catch {
+			// the footer is a convenience
+		}
+	};
+	/** Archive the whole list and return what to send in its place. */
+	const sync = async (messages: any[]): Promise<any[]> => {
+		const { host, originals } = hostMessages(messages);
+		const reply = await context("context_sync", { messages: host });
+		return rebuild(reply.items as Item[], originals);
+	};
 
 	const warn = (ctx: any, message: string) => {
 		if (warned) return;
@@ -213,9 +259,17 @@ export default function memst(pi: ExtensionAPI, settings: Settings = settingsFro
 		index = undefined;
 		warned = false;
 		session = ctx.sessionManager?.getSessionId?.() ?? randomUUID();
+		folding = foldOn;
+		sent = [];
+		since = [];
 	});
 
 	pi.on("session_shutdown", async () => {
+		if (folding && since.length) {
+			const all = [...sent, ...since];
+			since = [];
+			recording = recording.then(() => sync(all)).catch(() => undefined);
+		}
 		await recording.catch(() => undefined);
 		client.close();
 	});
@@ -229,18 +283,78 @@ export default function memst(pi: ExtensionAPI, settings: Settings = settingsFro
 				if (reply.isError) warn(ctx, reply.text);
 			} catch (error) {
 				index = "";
+				folding = false;
 				warn(ctx, `memory is unavailable in this session: ${(error as Error).message}`);
 			}
 		}
-		if (!index) return;
-		return { systemPrompt: `${event.systemPrompt}\n\n${ABOUT_MEMORY}\n\n${index}` };
+		newTurn = true;
+		const parts = [event.systemPrompt];
+		if (index) parts.push(`${ABOUT_MEMORY}\n\n${index}`);
+		if (folding) parts.push(ABOUT_FOLDING);
+		if (parts.length === 1) return;
+		return { systemPrompt: parts.join("\n\n") };
+	});
+
+	// Before each request: archive what is new, and send the conversation
+	// with its folds in place of what they stand for. If MemSt cannot be
+	// reached the request goes out as Pi made it.
+	pi.on("context", async (event: any, ctx: any) => {
+		if (!folding) return;
+		try {
+			const messages = await sync(event.messages);
+			sent = event.messages;
+			since = [];
+			const usage = ctx.getContextUsage?.();
+			const note = reminder(usage?.tokens, usage?.contextWindow ?? ctx.model?.contextWindow, newTurn, { notice: settings.foldNotice, urgent: settings.foldUrgent });
+			newTurn = false;
+			if (note) messages.push({ role: "user", content: [{ type: "text", text: note }], timestamp: 0 });
+			void showStatus(ctx);
+			return { messages };
+		} catch (error) {
+			folding = false; // for the rest of the session: half a view is worse than Pi's own
+			warn(ctx, `the session is not being folded: ${(error as Error).message}`);
+		}
+	});
+
+	// A large tool output is put aside, and a preview takes its place.
+	pi.on("tool_result", async (event: any, _ctx: any) => {
+		if (!folding || !settings.offloadTokens) return;
+		if (event.toolName === "context_fold" || String(event.toolName).startsWith("memory_")) return;
+		const parts: any[] = Array.isArray(event.content) ? event.content : [];
+		const output = text(parts);
+		if (output.length < settings.offloadTokens * 3) return; // cannot be over the threshold
+		try {
+			const reply = await context("context_offload", { tool: event.toolName, text: output, threshold: settings.offloadTokens });
+			if (!reply.offloaded) return;
+			return { content: [{ type: "text", text: reply.offloaded.preview }, ...parts.filter((piece) => piece?.type !== "text")] };
+		} catch {
+			// the output stays as it is
+		}
+	});
+
+	// The last answer of a prompt comes after the last request, so it is
+	// archived here; the next request would do it too, if there is one.
+	pi.on("agent_end", async (_event: any, ctx: any) => {
+		if (!folding || !since.length) return;
+		const all = [...sent, ...since];
+		sent = all;
+		since = [];
+		recording = recording
+			.then(() => sync(all))
+			.then(() => showStatus(ctx))
+			.catch(() => undefined);
 	});
 
 	// What the user and the assistant say is recorded, in order. Tool results
 	// are not: they are bulky, and they are where text from outside arrives.
 	pi.on("message_end", async (event, _ctx) => {
-		if (!settings.record || settings.readOnly) return;
 		const message: any = event.message;
+		if (folding) {
+			// Archiving records what is said, in the same transcript.
+			since.push(message);
+			return;
+		}
+		if (!settings.record || settings.readOnly) return;
 		if (message?.role !== "user" && message?.role !== "assistant") return;
 		const said = text(message.content).trim();
 		if (!said) return;
@@ -353,11 +467,71 @@ export default function memst(pi: ExtensionAPI, settings: Settings = settingsFro
 		}));
 	}
 
+	if (foldOn) {
+		const range = Type.Object({
+			start_id: Type.String({ description: "The first item to replace, by the id find gives" }),
+			end_id: Type.Optional(Type.String({ description: "The last item; leave out for one item" })),
+			text: Type.Union([Type.String(), Type.Null()], { description: "The summary to put in their place, or null to drop them" }),
+		});
+		pi.registerTool({
+			name: "context_fold",
+			label: "Fold the conversation",
+			description:
+				"Keep this session inside the context window. action \"find\": list finished stretches of the conversation with their ids, optionally only those containing some words. action \"replace\": put a summary in place of ranges of them (or null to drop a range); a tool call goes with its result, and the user's latest message stays. action \"recover\": read the originals behind a fold (f...), a message (m...) or a tool output that was put aside (t...). Folding loses nothing; recover brings it back.",
+			parameters: Type.Object({
+				action: Type.String({ description: "find, replace or recover" }),
+				queries: Type.Optional(Type.Array(Type.String(), { maxItems: 8, description: "find: words to look for; leave out to list everything" })),
+				changes: Type.Optional(Type.Array(range, { minItems: 1, description: "replace: the ranges and their summaries" })),
+				id: Type.Optional(Type.String({ description: "recover: the id of a fold, a message or an output put aside" })),
+				to: Type.Optional(Type.String({ description: "recover: the last message of a range, when id is a message" })),
+				offset: Type.Optional(Type.Integer({ minimum: 0, description: "recover: characters to skip, to read further in" })),
+				budget: Type.Optional(Type.Integer({ minimum: 50, maximum: 50000, description: "recover: most tokens to return (default 2000)" })),
+			}),
+			promptSnippet: "Fold finished work into a summary, or read folded work back",
+			executionMode: "sequential",
+			async execute(_toolCallId: string, params: any, _signal: unknown, _update: unknown, ctx: any) {
+				if (!folding) throw new Error("Folding is not available in this session.");
+				let out: string;
+				if (params.action === "find") {
+					const { hits } = await context("context_find", params.queries?.length ? { queries: params.queries } : {});
+					out = hits.length
+						? hits.map((hit: any) => `${hit.start_id}${hit.end_id === hit.start_id ? "" : `..${hit.end_id}`}  ${hit.role}  ~${hit.tokens} tokens  ${hit.cue}`).join("\n")
+						: "Nothing in the conversation matches.";
+				} else if (params.action === "replace") {
+					if (!Array.isArray(params.changes) || !params.changes.length) throw new Error("replace needs changes");
+					const { folds } = await context("context_replace", { changes: params.changes });
+					out = folds.map((fold: any) => `Replaced ${fold.replaced[0]}${fold.replaced.length > 1 ? `..${fold.replaced[fold.replaced.length - 1]}` : ""} (about ${fold.replaced_tokens} tokens) with ${fold.id}.`).join(" ");
+					void showStatus(ctx);
+				} else if (params.action === "recover") {
+					if (!params.id) throw new Error("recover needs an id");
+					const args: Record<string, unknown> = { id: params.id };
+					for (const key of ["to", "offset", "budget"]) if (params[key] !== undefined) args[key] = params[key];
+					const { text: found, total_chars } = await context("context_recover", args);
+					const end = (params.offset ?? 0) + [...found].length;
+					out = end < total_chars ? `${found}\n[... ${total_chars - end} more characters; recover again with offset ${end} ...]` : found;
+				} else {
+					throw new Error("action is find, replace or recover");
+				}
+				return { content: [{ type: "text", text: out }], details: {} };
+			},
+		} as any);
+	}
+
 	// For the user, not the model: typed as /memory ...
 	pi.registerCommand("memory", {
-		description: "Your memory: /memory [index | notes | review | approve <id> | pin <id> | forget <id> | history | restore <revision> | dream [--apply]]",
+		description: "Your memory: /memory [index | context | notes | review | approve <id> | pin <id> | forget <id> | history | restore <revision> | dream [--apply]]",
 		handler: async (args: string, ctx: any) => {
 			const words = (args || "index").trim().split(/\s+/);
+			if (words[0] === "context") {
+				// This session's archive and folds.
+				try {
+					const stats = await context("context_status", {});
+					ctx.ui.notify(`${statusLine(stats)}\n${stats.messages} messages archived${folding ? "" : "; folding is off in this session"}`, "info");
+				} catch (error) {
+					ctx.ui.notify((error as Error).message, "warning");
+				}
+				return;
+			}
 			const allowed = ["index", "notes", "review", "approve", "pin", "unpin", "forget", "history", "restore", "show", "audit", "dream"];
 			if (!allowed.includes(words[0])) {
 				ctx.ui.notify(`Unknown: /memory ${words[0]}. Try: ${allowed.join(", ")}`, "warning");

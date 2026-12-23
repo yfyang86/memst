@@ -587,9 +587,13 @@ request (`memst-mcp/src/context.rs`, `docs/mcp.md`). The transcript stays
 the one copy of what was said, and forgetting reaches the archive, the
 summaries and what was put aside. Hosts call it; it is not a model's tool.
 
-**27. The Pi plugin folds.** The extension rewrites the messages Pi sends,
-puts large tool results aside, and gives the model a tool to find, fold
-and recover. Folding can be switched off. Status text only.
+**27. The Pi plugin folds** *(done)*. The extension rewrites the messages
+Pi sends, puts large tool results aside, and gives the model a tool,
+`context_fold`, to find, fold and recover; it reminds the model by share
+of the window. Folding can be switched off. Status text only. One live
+session with Pi 0.73.1 and `deepseek-flash` passes
+(`integrations/pi/test/live-fold.sh`): the model, asked to, folded ten
+messages and later answered from the recovered originals.
 
 **28. The dsh plugin.** The same for DeepSeek Harness, as a Cordis bundle,
 with memory; no web client.
