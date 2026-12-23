@@ -3,7 +3,7 @@
 //   MEMST_BIN=target/debug/memst node --experimental-strip-types --test integrations/pi/test/*.test.ts
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
@@ -64,7 +64,7 @@ test("a later session is given what an earlier one wrote", async () => {
 	const first = await session(store);
 	// Even an empty memory is announced, so the model knows it can write to it.
 	const empty = await first.fire("before_agent_start", { prompt: "hi", systemPrompt: "BASE" });
-	assert.match(empty.systemPrompt, /^BASE\n\n# Memory\n[\s\S]*\n0 note\(s\)\.\n$/);
+	assert.match(empty.systemPrompt, /^BASE\n\n# Memory\n[\s\S]*\n0 note\(s\)\.\n\n\n# A long session\n/);
 	// The index is fetched once per session, so the system prompt stays stable.
 	const stored = await first.run("memory_write", { content: "Deploys go out on Tuesdays.", memory_type: "procedural", tags: ["release"] });
 	assert.match(stored, /^Stored as note [0-9a-f-]{36}\.$/);
@@ -98,7 +98,7 @@ test("a later session is given what an earlier one wrote", async () => {
 test("the model's tools cover reading, correcting and forgetting; a refusal reaches it as an error", async () => {
 	const store = mkdtempSync(join(tmpdir(), "memst-pi-"));
 	const host = await session(store);
-	assert.deepEqual([...host.tools.keys()].sort(), ["memory_as_of", "memory_forget", "memory_get", "memory_history", "memory_read", "memory_search", "memory_update", "memory_write"]);
+	assert.deepEqual([...host.tools.keys()].sort(), ["context_fold", "memory_as_of", "memory_forget", "memory_get", "memory_history", "memory_read", "memory_search", "memory_update", "memory_write"]);
 	for (const definition of host.tools.values()) {
 		assert.ok(definition.description.length > 20 && definition.label && definition.parameters.type === "object", definition.name);
 	}
@@ -185,4 +185,153 @@ test("/memory is for the user: review and approve from inside Pi", async () => {
 	assert.match(after, /0 note\(s\); 1 set aside for the user's review\./, "the edited note is back in review");
 	assert.doesNotMatch(after, /Klingon|French/);
 	await next.fire("session_shutdown", {});
+});
+
+// ----- keeping a session inside its window -----
+
+let clock = 1_700_000_000_000;
+const user = (text: string) => ({ role: "user", content: text, timestamp: clock++ });
+const assistant = (text: string, calls: { id: string; name: string; arguments: any }[] = []) => ({
+	role: "assistant",
+	content: [...(text ? [{ type: "text", text }] : []), ...calls.map((call) => ({ type: "toolCall", ...call }))],
+	timestamp: clock++,
+});
+const result = (id: string, tool: string, text: string) => ({ role: "toolResult", toolCallId: id, toolName: tool, content: [{ type: "text", text }], isError: false, timestamp: clock++ });
+const shown = (messages: any[]) => messages.map((m) => (typeof m.content === "string" ? m.content : m.content.map((p: any) => p.text ?? `call:${p.name}`).join(" ")));
+
+test("a finished stretch is folded: Pi sends the summary, and the originals are read back", async () => {
+	const store = mkdtempSync(join(tmpdir(), "memst-pi-"));
+	const pi = await session(store);
+	assert.ok(pi.tools.has("context_fold"));
+	const started = await pi.fire("before_agent_start", { systemPrompt: "You are Pi." });
+	assert.match(started.systemPrompt, /context_fold/);
+
+	const history = [
+		user("Why does the nightly export fail?"),
+		assistant("I'll look.", [{ id: "c1", name: "bash", arguments: { command: "tail export.log" } }]),
+		result("c1", "bash", "ERROR connection refused to db-replica-7:5432"),
+		assistant("The export cannot reach db-replica-7 on port 5432."),
+		user("Was the replica moved?"),
+		assistant("", [{ id: "c2", name: "read", arguments: { path: "infra/hosts.yml" } }]),
+		result("c2", "read", "replica: db-replica-9\nport: 6432"),
+		assistant("Yes. It is db-replica-9 on port 6432 now."),
+		user("Fix the export config."),
+	];
+	// Nothing folded yet: the request goes out as Pi made it.
+	const first = await pi.fire("context", { messages: history });
+	assert.deepEqual(first.messages, history);
+
+	const found = await pi.run("context_fold", { action: "find", queries: ["export.log"] });
+	assert.match(found, /^m000002\.\.m000003  assistant  ~\d+ tokens/);
+	assert.equal((await pi.run("context_fold", { action: "find" })).split("\n").length, 7);
+	await assert.rejects(pi.run("context_fold", { action: "replace", changes: [{ start_id: "m000008", end_id: "m000009", text: "x" }] }), /latest message/);
+
+	const replaced = await pi.run("context_fold", {
+		action: "replace",
+		changes: [{ start_id: "m000001", end_id: "m000008", text: "The nightly export failed: its config names db-replica-7:5432, and the replica is now db-replica-9:6432 (infra/hosts.yml)." }],
+	});
+	assert.match(replaced, /Replaced m000001\.\.m000008 .* with f000001/);
+
+	// The next request: the summary, then the open request, and what came since.
+	history.push(assistant("", [{ id: "c3", name: "edit", arguments: { path: "export.yml" } }]), result("c3", "edit", "ok"));
+	const second = await pi.fire("context", { messages: history });
+	assert.equal(second.messages.length, 4);
+	assert.equal(second.messages[0].role, "user");
+	assert.match(second.messages[0].content[0].text, /^<memst_fold id="f000001" messages="8"[\s\S]*db-replica-9:6432[\s\S]*recover f000001/);
+	assert.deepEqual(second.messages.slice(1), history.slice(8));
+
+	// Nothing is lost.
+	const originals = await pi.run("context_fold", { action: "recover", id: "f000001" });
+	assert.match(originals, /Why does the nightly export fail\?[\s\S]*tail export\.log[\s\S]*connection refused to db-replica-7:5432[\s\S]*replica: db-replica-9/);
+	const part = await pi.run("context_fold", { action: "recover", id: "f000001", budget: 50 });
+	assert.match(part, /more characters; recover again with offset 200/);
+
+	// What was said went to the transcript once, where the memory tools read it.
+	assert.match(await pi.run("memory_search", { query: "replica moved", scope: "transcripts" }), /Was the replica moved\?/);
+	const transcript = readdirSync(join(store, "memory", "alice", "transcripts"));
+	assert.equal(transcript.length, 1);
+	assert.equal(readFileSync(join(store, "memory", "alice", "transcripts", transcript[0]), "utf8").trim().split("\n").length, 6);
+
+	// The answer that ends the prompt comes after the last request; it is archived at the end.
+	const last = assistant("Done: export.yml now points at db-replica-9:6432.");
+	await pi.fire("message_end", { message: last });
+	await pi.fire("agent_end", { messages: [last] });
+	await pi.commands.get("memory").handler("context", pi.ctx);
+	assert.match(pi.notes.at(-1)!, /1 folded[\s\S]*12 messages archived/);
+});
+
+test("a large tool output is put aside, a preview is sent, and forgetting reaches all of it", async () => {
+	const store = mkdtempSync(join(tmpdir(), "memst-pi-"));
+	const pi = await session(store, { offloadTokens: 500 });
+	const rows = Array.from({ length: 800 }, (_, n) => `row ${n + 1}: ${n === 399 ? "passport XK-4471" : "nothing"}`).join("\n");
+	assert.equal(await pi.fire("tool_result", { toolName: "bash", content: [{ type: "text", text: "short" }] }), undefined);
+	assert.equal(await pi.fire("tool_result", { toolName: "memory_read", content: [{ type: "text", text: rows }] }), undefined);
+	const patched = await pi.fire("tool_result", { toolName: "bash", content: [{ type: "text", text: rows }, { type: "image", data: "..." }] });
+	assert.match(patched.content[0].text, /^row 1: nothing[\s\S]*put aside as t000001[\s\S]*row 800: nothing$/);
+	assert.doesNotMatch(patched.content[0].text, /XK-4471/);
+	assert.equal(patched.content[1].type, "image");
+	assert.match(await pi.run("context_fold", { action: "recover", id: "t000001", offset: rows.indexOf("row 400"), budget: 50 }), /^row 400: passport XK-4471/);
+
+	const history = [user("My passport is XK-4471. Fill in the form."), assistant("Filled in with passport XK-4471."), user("Now book the flight.")];
+	await pi.fire("context", { messages: history });
+	await pi.run("context_fold", { action: "replace", changes: [{ start_id: "m000001", end_id: "m000002", text: "Form filled with passport XK-4471." }] });
+	const holds = (dir: string): boolean =>
+		readdirSync(dir, { withFileTypes: true }).some((entry) => (entry.isDirectory() ? holds(join(dir, entry.name)) : readFileSync(join(dir, entry.name)).includes("XK-4471")));
+	assert.ok(holds(store));
+	await pi.run("memory_forget", { phrases: ["XK-4471"] });
+	assert.ok(!holds(store), "the forgotten words are still in the store");
+	const after = await pi.fire("context", { messages: history });
+	assert.doesNotMatch(JSON.stringify(after.messages[0]), /XK-4471/);
+});
+
+test("folding can be switched off, and a reminder is attached only when the window fills", async () => {
+	const store = mkdtempSync(join(tmpdir(), "memst-pi-"));
+	const off = await session(store, { fold: false });
+	assert.ok(!off.tools.has("context_fold"));
+	assert.equal(await off.fire("context", { messages: [user("hello")] }), undefined);
+	assert.doesNotMatch((await off.fire("before_agent_start", { systemPrompt: "You are Pi." })).systemPrompt, /context_fold/);
+
+	// No record of what is said means no archive of it either.
+	const unrecorded = await session(store, { record: false });
+	assert.ok(!unrecorded.tools.has("context_fold"));
+	assert.equal(await unrecorded.fire("context", { messages: [user("hello")] }), undefined);
+	assert.ok(!existsSync(join(store, "memory", "alice", "context")));
+
+	const on = await session(store);
+	let usage = { tokens: 10_000, contextWindow: 100_000 };
+	(on.ctx as any).getContextUsage = () => usage;
+	const history = [user("Start."), assistant("Started."), user("Go on.")];
+	await on.fire("before_agent_start", { systemPrompt: "You are Pi." });
+	assert.equal((await on.fire("context", { messages: history })).messages.length, 3);
+	usage = { tokens: 60_000, contextWindow: 100_000 };
+	// Past half the window: once, at the start of a turn.
+	assert.equal((await on.fire("context", { messages: history })).messages.length, 3);
+	await on.fire("before_agent_start", { systemPrompt: "You are Pi." });
+	const reminded = await on.fire("context", { messages: history });
+	assert.match(reminded.messages[3].content[0].text, /^<memst_context>The conversation is at 60K of 100K tokens/);
+	assert.equal((await on.fire("context", { messages: history })).messages.length, 3);
+	// Nearly full: before every request.
+	usage = { tokens: 85_000, contextWindow: 100_000 };
+	assert.match((await on.fire("context", { messages: history })).messages[3].content[0].text, /urgent="true"/);
+	assert.deepEqual(history.length, 3, "the reminder is not stored");
+});
+
+test("the cost policy reminds when the finished work has cost more than folding it would", async () => {
+	const store = mkdtempSync(join(tmpdir(), "memst-pi-"));
+	const host = await session(store, { foldPolicy: "cost", foldRates: [10, 1, 50] });
+	const usage = { tokens: 9_000, contextWindow: 200_000 };
+	(host.ctx as any).getContextUsage = () => usage;
+	// About 7,500 tokens of finished work, then a new request.
+	const history = [user("Survey it."), assistant("x".repeat(30_000)), user("Now the next thing.")];
+	await host.fire("before_agent_start", { systemPrompt: "You are Pi." });
+	let requests = 0;
+	let sent = await host.fire("context", { messages: history });
+	for (requests = 1; sent.messages.length === 3 && requests < 20; requests++) sent = await host.fire("context", { messages: history });
+	// A fold here costs about 9,000 (the request) + 50 x 600 (the summary) + 9 x 600 (the rewrite); the work pays about 6,900 a request.
+	assert.equal(requests, 7);
+	assert.match(sent.messages[3].content[0].text, /^<memst_context>The finished work m000001\.\.m000002 \(about 8K tokens\) has now cost more/);
+	// Not reminding at all is a setting too.
+	const quiet = await session(store, { foldPolicy: "never" });
+	(quiet.ctx as any).getContextUsage = () => ({ tokens: 95_000, contextWindow: 100_000 });
+	assert.equal((await quiet.fire("context", { messages: history })).messages.length, 3);
 });
