@@ -570,9 +570,12 @@ is negative)*.
   for a client that can run a command on each message. Tested as a
   command; not tried with such a client.
 
-**25. Release 1.2.0.** The workspace, the Python module and the command
-line report 1.2.0; `dev` is merged into `main` and tagged `v1.2.0`, which
-runs the release workflow for the first time. Version 1.1.0 was written up
+**25. Release 1.2.0** *(done)*. The workspace, the Python module and the
+command line report 1.2.0; `dev` is merged into `main` and tagged `v1.2.0`.
+The release workflow ran for the first time and attached the Linux x86-64
+archive. Its macOS job was cancelled before it started, on both runs, and
+the macOS target has been removed from the workflow; on a Mac the program
+is built locally. Version 1.1.0 was written up
 in sprint 11 and never tagged; 1.2.0 includes it.
 
 ## Future work
