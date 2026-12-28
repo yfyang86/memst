@@ -164,8 +164,38 @@ fn a_large_tool_output_is_put_aside_and_read_back() {
     let (lines, total) = memory.context_recover("s1", "t000001", None, 0, 2000, &["value 2100".to_string(), "ROW 451:".to_string()]).unwrap();
     assert_eq!(lines, "[...]\nrow 299: value 2093\nrow 300: value 2100\nrow 301: value 2107\n[...]\nrow 450: value 3150\nrow 451: value 3157\nrow 452: value 3164\n[...]\n");
     assert_eq!(total, lines.chars().count());
-    assert_eq!(memory.context_recover("s1", "t000001", None, 0, 2000, &["no such thing".to_string()]).unwrap(), ("(none of these words occur in t000001)".to_string(), 0));
+    let no_match = memory.context_recover("s1", "t000001", None, 0, 2000, &["no such thing".to_string()]).unwrap();
+    assert!(no_match.0.contains("No lines in t000001") && no_match.0.contains("recover without queries"));
+    let overlap = memory.context_recover("s1", "t000001", None, middle, 20, &[]).unwrap().0;
+    assert!(overlap.contains("already returned earlier"));
+    let beyond = memory.context_recover("s1", "t000001", None, output.chars().count() + 1, 100, &[]).unwrap_err();
+    assert!(beyond.to_string().contains(&format!("{} characters", output.chars().count())));
     assert!(memory.context_recover("s1", "t000009", None, 0, 100, &[]).is_err());
+
+    let stats = memory.context_stats("s1").unwrap();
+    assert_eq!(stats.outputs.len(), 1);
+    assert_eq!(stats.outputs[0].recovery_calls, 5);
+    assert!(stats.outputs[0].recovery_tracked);
+    assert_eq!(stats.outputs[0].original_tokens, output.chars().count().div_ceil(4));
+    assert!(stats.outputs[0].recovered_tokens > stats.outputs[0].original_tokens);
+    assert!(stats.outputs[0].net_tokens < 0);
+    let reopened = open(dir.path());
+    assert_eq!(reopened.context_stats("s1").unwrap().outputs, stats.outputs);
+    let reader = MemoryService::open(dir.path(), Scope::new("alice", true).unwrap(), WritePolicy::default()).unwrap();
+    reader.context_recover("s1", "t000001", None, 0, 50_000, &[]).unwrap();
+    assert_eq!(reader.context_stats("s1").unwrap().outputs, stats.outputs);
+    memory.context_collapse("s1", "t000001").unwrap();
+    let collapsed = memory.context_stats("s1").unwrap();
+    assert_eq!(collapsed.outputs[0].preview_tokens, 0);
+    assert!(collapsed.outputs[0].preview_recovered);
+    assert_eq!(collapsed.outputs[0].net_tokens, collapsed.outputs[0].original_tokens as isize - collapsed.outputs[0].recovered_tokens as isize);
+    assert_eq!(reader.context_collapse("s1", "t000001"), Err(Refusal::ReadOnly));
+    let state_path = dir.path().join("memory/alice/context/s1/state.json");
+    let mut legacy: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
+    legacy.as_object_mut().unwrap().remove("recoveries");
+    std::fs::write(&state_path, serde_json::to_string(&legacy).unwrap()).unwrap();
+    assert!(!reopened.context_stats("s1").unwrap().outputs[0].recovery_tracked);
+
     // Forgetting reaches it in a session where nothing else was archived.
     memory.forget_said(&["row 300:".to_string()]).unwrap();
     assert_eq!(memory.context_recover("s1", "t000001", None, 0, 100, &[]).unwrap().0, REMOVED);

@@ -473,6 +473,10 @@ impl McpAdapter {
                 let put = service.context_offload(args.text("session")?, args.optional_text("tool")?.unwrap_or("tool"), args.text("text")?, args.integer("threshold", 2500)?).map_err(refused)?;
                 Ok(json!({ "offloaded": put }).to_string())
             }
+            "context_collapse" => {
+                service.context_collapse(args.text("session")?, args.text("id")?).map_err(refused)?;
+                Ok(json!({ "collapsed": true }).to_string())
+            }
             "context_advise" => {
                 let mut fields = args.0.clone();
                 let session = args.text("session")?.to_string();
@@ -514,6 +518,7 @@ fn host_call_schema(name: &str) -> Option<Value> {
         "context_replace" => (&["session", "changes"], &["session", "changes"]),
         "context_recover" => (&["session", "id", "to", "offset", "budget", "queries"], &["session", "id"]),
         "context_offload" => (&["session", "tool", "text", "threshold"], &["session", "text"]),
+        "context_collapse" => (&["session", "id"], &["session", "id"]),
         "context_status" => (&["session"], &["session"]),
         "context_advise" => (&["session", "input", "window", "rates", "caution"], &["session", "input", "window"]),
         _ => return None,

@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { createPlugin, hostMessages, insideMemory, KIND, settingsFrom } from '../index.js';
+import { covered, createPlugin, hostMessages, insideMemory, KIND, settingsFrom } from '../index.js';
 
 const BIN = process.env.MEMST_BIN ?? 'memst';
 
@@ -31,6 +32,11 @@ function fakeSession(id) {
       events.push(event);
       const isMessage = ['user/message', 'assistant/message', 'tool/result', 'system/message'].includes(type);
       if (isMessage && options.surfaceOp?.op === 'replace') {
+        if (type === 'tool/result') {
+          const original = events[options.surfaceOp.startSeq].data.message;
+          assert.equal(data.message.id, original.id, 'a tool result replacement keeps its id');
+          assert.deepEqual(data.message.source, original.source, 'a tool result replacement keeps its source');
+        }
         const from = nodes.indexOf(options.surfaceOp.startSeq);
         const to = nodes.indexOf(options.surfaceOp.endSeq);
         assert.ok(from >= 0 && to >= from, 'a replacement names a span that is on the surface');
@@ -43,20 +49,33 @@ function fakeSession(id) {
   return { session, events, listeners };
 }
 
-function fakeDsh(store, more = {}) {
+function fakeDsh(store, more = {}, previous) {
   const handlers = new Map();
   const tools = new Map();
   const commands = new Map();
+  const webRoutes = new Map();
   const sections = [];
+  let session;
+  let attached = true;
   const ctx = {
     on: (event, handler) => handlers.set(event, handler),
+    sessions: { get: (id) => (attached && session?.id === id ? session : undefined) },
     tools: { register: (definition) => tools.set(definition.name, definition) },
     systemPrompt: { section: (section) => sections.push(section) },
-    inject: (_services, callback) => callback({ commands: { register: (command) => commands.set(command.name, command) } }),
+    inject: (services, callback) => {
+      if (services.includes('commands')) callback({ commands: { register: (command) => commands.set(command.name, command) } });
+      if (services.includes('webServer')) callback({
+        webServer: { register: (route) => { webRoutes.set(route.path, route); return () => webRoutes.delete(route.path); } },
+        effect: (attach) => attach(),
+      });
+    },
   };
   const settings = { ...settingsFrom({}, { MEMST_BIN: BIN, MEMST_STORE: store, MEMST_OWNER: 'alice' }), ...more };
   createPlugin(settings)(ctx);
-  const { session, events, listeners } = fakeSession('session-' + Math.random().toString(36).slice(2, 10));
+  const made = previous ?? fakeSession('session-' + Math.random().toString(36).slice(2, 10));
+  session = made.session;
+  const events = made.events;
+  const listeners = made.listeners;
   listeners.push((s, event) => handlers.get('session/event')?.(s, event));
   const agent = { session };
   let n = 0;
@@ -64,10 +83,28 @@ function fakeDsh(store, more = {}) {
   const host = {
     session,
     events,
+    listeners,
     tools,
     commands,
     sections,
     handlers,
+    detach() { attached = false; },
+    async api(path, method = 'GET', input) {
+      const route = webRoutes.get(new URL(path, 'http://localhost').pathname);
+      assert.ok(route, `route exists: ${path}`);
+      const req = Readable.from(input === undefined ? [] : [JSON.stringify(input)]);
+      req.method = method;
+      req.url = path;
+      req.headers = { 'sec-fetch-site': 'same-origin', 'x-memst-dsh': '1' };
+      req.socket = { remoteAddress: '127.0.0.1' };
+      const response = { status: 0, body: undefined };
+      const res = {
+        writeHead(status) { response.status = status; },
+        end(text) { response.body = JSON.parse(text); },
+      };
+      await route.handler(req, res);
+      return response;
+    },
     /** One step: the hooks run, then what entered is written to the log, as dsh does. */
     async step(entering = []) {
       const decision = await handlers.get('agent/pre-step').call({ agent }, { agent, messages: entering }, async () => ({ kind: 'enter', messages: entering }));
@@ -192,6 +229,13 @@ test('a large tool output is put aside; a reminder enters when the window fills;
   const patched = await post({ name: 'bash', agent }, { content: [{ type: 'text', text: rows }] }, accept);
   assert.match(patched.content[0].text, /^row 1: nothing[\s\S]*put aside as t000001[\s\S]*row 800: nothing$/);
   assert.match(await dsh.run('context_fold', { action: 'recover', id: 't000001', offset: rows.indexOf('row 400'), budget: 50 }), /^row 400: passport XK-4471/);
+  const offloadStats = await dsh.api(`/api/memst-dsh/session?sessionId=${dsh.session.id}`);
+  assert.equal(offloadStats.body.archive.outputs.length, 1);
+  assert.equal(offloadStats.body.archive.outputs[0].recovery_calls, 1);
+  assert.ok(offloadStats.body.archive.outputs[0].net_tokens > 0);
+  assert.match(await dsh.run('context_fold', { action: 'recover', id: 't000001', offset: rows.indexOf('row 400'), budget: 50 }), /already returned earlier/);
+  await assert.rejects(dsh.run('context_fold', { action: 'recover', id: 't000001', offset: rows.length + 1 }), /beyond t000001's \d+ characters/);
+  assert.match(await dsh.run('context_fold', { action: 'recover', id: 't000001', queries: ['no such line'] }), /No lines in t000001/);
   await dsh.run('memory_forget', { phrases: ['XK-4471'] });
   assert.doesNotMatch(await dsh.run('context_fold', { action: 'recover', id: 't000001' }), /XK-4471/);
 
@@ -224,6 +268,79 @@ test('settings come from the config entry, then the environment; folding is off 
   assert.equal(settingsFrom({}, { MEMST_RECORD: '0' }).fold, false);
   assert.equal(settingsFrom({ fold: false }, {}).fold, false);
   assert.deepEqual(hostMessages([{ id: 'a', role: 'system', content: [] }, { id: 'b', role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: KIND, form: 'fold', fold: 'f000001' } }]), [{ id: 'b', role: 'user', text: '', fold: 'f000001' }]);
+});
+
+test('the web API tunes one session, rejects stale writes, and restores its overrides', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'memst-dsh-'));
+  const first = fakeDsh(store);
+  await first.step([first.user('Tune this session.')]);
+  const initial = await first.api(`/api/memst-dsh/session?sessionId=${first.session.id}`);
+  assert.equal(initial.status, 200);
+  assert.equal(initial.body.live, true);
+  assert.equal(initial.body.settings.record, true);
+  assert.equal(initial.body.settings.fold, true);
+  assert.equal(initial.body.memory.owner, 'alice');
+
+  const changed = await first.api('/api/memst-dsh/settings', 'POST', {
+    sessionId: first.session.id,
+    revision: initial.body.revision,
+    overrides: { record: false, fold: false, foldAt: 0.4, offloadTokens: 0 },
+  });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.revision, 1);
+  assert.deepEqual(changed.body.settings, { ...initial.body.settings, record: false, fold: false, foldAt: 0.4, offloadTokens: 0 });
+  assert.equal(first.events.at(-1).type, 'memst/settings');
+  await assert.rejects(first.run('context_fold', { action: 'find' }), /Folding is not available/);
+
+  const stale = await first.api('/api/memst-dsh/settings', 'POST', { sessionId: first.session.id, revision: 0, overrides: {} });
+  assert.equal(stale.status, 409);
+  const restored = fakeDsh(store, {}, first);
+  const again = await restored.api(`/api/memst-dsh/session?sessionId=${first.session.id}`);
+  assert.equal(again.body.revision, 1);
+  assert.deepEqual(again.body.settings, changed.body.settings);
+
+  const detached = fakeDsh(store, {}, first);
+  detached.detach();
+  const stored = await detached.api(`/api/memst-dsh/session?sessionId=${first.session.id}`);
+  assert.equal(stored.status, 200);
+  assert.equal(stored.body.live, false);
+  assert.equal(stored.body.health, 'stored');
+  assert.equal(stored.body.readOnly, true);
+  assert.equal(stored.body.sessionId, first.session.id);
+  assert.equal(typeof stored.body.archive.messages, 'number');
+  assert.equal(stored.body.revision, 0);
+  const refused = await detached.api('/api/memst-dsh/settings', 'POST', { sessionId: first.session.id, revision: 0, overrides: {} });
+  assert.equal(refused.status, 404);
+
+  const other = fakeDsh(store);
+  const untouched = await other.api(`/api/memst-dsh/session?sessionId=${other.session.id}`);
+  assert.equal(untouched.body.settings.record, true);
+  assert.equal(untouched.body.settings.fold, true);
+});
+
+test('a full recovery replaces the preview and removes its token cost', async () => {
+  const store = mkdtempSync(join(tmpdir(), 'memst-dsh-'));
+  const dsh = fakeDsh(store, { offloadTokens: 500 });
+  const post = dsh.handlers.get('tools/post-execute');
+  const agent = { session: dsh.session };
+  const rows = Array.from({ length: 800 }, (_, n) => `row ${n + 1}: value ${n * 7}`).join('\n');
+  dsh.assistant('', [{ id: 'c1', name: 'bash', arguments: '{}' }]);
+  dsh.result('c1', rows);
+  const patched = await post({ name: 'bash', agent }, { content: [{ type: 'text', text: rows }] }, async () => ({ kind: 'accept' }));
+  dsh.events.at(-1).data.message.content = patched.content;
+  const text = await dsh.run('context_fold', { action: 'recover', id: 't000001', budget: 50_000 });
+  assert.match(text, /the preview was removed because the whole output/);
+  const shown = dsh.shown();
+  assert.ok(shown.some((line) => line.includes('output t000001 was fully recovered')));
+  assert.ok(!shown.some((line) => line.includes('put aside as t000001')));
+
+  const stats = await dsh.api(`/api/memst-dsh/session?sessionId=${dsh.session.id}`);
+  const output = stats.body.archive.outputs[0];
+  assert.equal(output.preview_tokens, 0);
+  assert.equal(output.preview_recovered, true);
+  assert.equal(output.net_tokens, 0);
+  assert.deepEqual(covered([[0, 10], [10, 20]], 20), true);
+  assert.deepEqual(covered([[0, 10], [11, 20]], 20), false);
 });
 
 test('the cost policy reminds once a turn when the finished work has cost more than folding it would; recover by words', async () => {

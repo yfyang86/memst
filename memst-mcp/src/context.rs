@@ -160,6 +160,22 @@ pub struct Offloaded {
     pub saved_tokens: usize,
 }
 
+/// The context cost of one offloaded output and its later recovery.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct OutputStats {
+    pub id: String,
+    pub original_tokens: usize,
+    pub preview_tokens: usize,
+    pub recovered_tokens: usize,
+    pub net_tokens: isize,
+    pub recovery_calls: usize,
+    pub recovery_tracked: bool,
+    #[serde(default)]
+    pub ranges: Vec<(usize, usize)>,
+    #[serde(default)]
+    pub preview_recovered: bool,
+}
+
 /// Counts for one session.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Stats {
@@ -170,6 +186,19 @@ pub struct Stats {
     pub archived_tokens: usize,
     /// The tokens of the conversation as it is shown now.
     pub shown_tokens: usize,
+    #[serde(default)]
+    pub outputs: Vec<OutputStats>,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+struct RecoveryState {
+    calls: usize,
+    tokens: usize,
+    ranges: Vec<(usize, usize)>,
+    #[serde(default)]
+    complete: bool,
+    #[serde(default)]
+    preview_recovered: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -182,6 +211,8 @@ struct State {
     /// For deciding when folding pays; see [`Context::advise`].
     #[serde(default)]
     policy: PolicyState,
+    #[serde(default)]
+    recoveries: BTreeMap<String, RecoveryState>,
 }
 
 /// What the economic policy remembers between requests.
@@ -636,7 +667,7 @@ impl Context {
     /// For a range of messages give `to` as well. The text is returned from
     /// `offset` characters in, at most `budget` tokens of it, with how many
     /// characters there are in all.
-    pub fn recover(&self, id: &str, to: Option<&str>, offset: usize, budget: usize, queries: &[String], transcript: &dyn Fn(usize) -> Option<String>) -> Result<(String, usize), Fault> {
+    pub fn recover(&self, id: &str, to: Option<&str>, offset: usize, budget: usize, queries: &[String], transcript: &dyn Fn(usize) -> Option<String>, record: bool) -> Result<(String, usize), Fault> {
         let wanted_words: Vec<String> = queries.iter().map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty()).collect();
         let whole = if id.starts_with('t') {
             let safe = id.len() == 7 && id[1..].chars().all(|c| c.is_ascii_digit());
@@ -696,11 +727,55 @@ impl Context {
             out
         };
         if whole.is_empty() && !wanted_words.is_empty() {
-            return Ok((format!("(none of these words occur in {id})"), 0));
+            let text = format!("No lines in {id} contain any of these words. Try different words, fewer queries, or recover without queries.");
+            if record && id.starts_with('t') {
+                self.note_recovery(id, 0, 0, &text)?;
+            }
+            return Ok((text, 0));
         }
         let total = whole.chars().count();
+        if offset >= total && (total > 0 || offset > 0) {
+            return Err(format!("offset {offset} is beyond {id}'s {total} characters; use an offset from 0 to {}", total.saturating_sub(1)));
+        }
         let part: String = whole.chars().skip(offset).take(budget.max(1) * 4).collect();
-        Ok((part, total))
+        let source_len = part.chars().count();
+        let mut returned = part;
+        if wanted_words.is_empty() && source_len > 0 && whole != REMOVED {
+            let state = self.state();
+            let end = offset + source_len;
+            let overlap = state.recoveries.get(id).map(|previous| {
+                previous.ranges.iter().map(|(start, previous_end)| end.min(*previous_end).saturating_sub(offset.max(*start))).sum::<usize>().min(source_len)
+            });
+            if let Some(overlap) = overlap.filter(|overlap| *overlap > 0) {
+                returned.push_str(&format!("\n\n[memst: {overlap} of {source_len} characters in this recovery were already returned earlier. Use targeted queries or a different offset; repeated recovery cancels offloading savings.]"));
+            }
+        }
+        if record && id.starts_with('t') {
+            self.note_recovery(id, offset, source_len, &returned)?;
+        }
+        Ok((returned, total))
+    }
+
+    fn note_recovery(&self, id: &str, offset: usize, source_len: usize, text: &str) -> Result<(), Fault> {
+        let mut state = self.state();
+        let recovery = state.recoveries.entry(id.to_string()).or_default();
+        recovery.calls += 1;
+        recovery.tokens += tokens_of(text);
+        if source_len > 0 {
+            recovery.ranges.push((offset, offset + source_len));
+        }
+        self.save("state.json", &state)
+    }
+
+    /// The host replaced an output's preview with a short recovery marker.
+    pub fn collapse_preview(&self, id: &str) -> Result<(), Fault> {
+        if !self.dir.join("tool-out").join(format!("{id}.txt")).is_file() {
+            return Err(format!("there is no offloaded output {id}"));
+        }
+        let mut state = self.state();
+        let recovery = state.recoveries.get_mut(id).ok_or_else(|| format!("output {id} has no recovery history"))?;
+        recovery.preview_recovered = true;
+        self.save("state.json", &state)
     }
 
     /// Put a large tool output aside. Returns what to show in its place,
@@ -729,6 +804,7 @@ impl Context {
         fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         fs::write(folder.join(format!("{id}.txt")), text).map_err(|e| e.to_string())?;
         state.next_offload += 1;
+        state.recoveries.entry(id.clone()).or_default().complete = true;
         self.save("state.json", &state)?;
         Ok(Some(Offloaded { id, preview, saved_tokens: total - shown }))
     }
@@ -847,7 +923,28 @@ impl Context {
                 Item::Fold { text, .. } => tokens_of(text),
             })
             .sum();
-        Stats { messages: log.len(), folds: live_folds(&folds).len(), offloaded: state.next_offload, archived_tokens: log.iter().map(|e| e.tokens).sum(), shown_tokens }
+        let mut outputs = Vec::new();
+        for number in 1..=state.next_offload {
+            let id = format!("t{number:06}");
+            let Ok(original) = fs::read_to_string(self.dir.join("tool-out").join(format!("{id}.txt"))) else { continue };
+            let original_tokens = tokens_of(&original);
+            let recovery = state.recoveries.get(&id);
+            let preview_recovered = recovery.map(|recovery| recovery.preview_recovered).unwrap_or(false);
+            let preview_tokens = if preview_recovered { 0 } else { log.iter().find(|entry| matches!(&entry.body, Body::Text(text) if text.contains(&format!("put aside as {id}.")))).map(|entry| entry.tokens).unwrap_or(0) };
+            let recovered_tokens = recovery.map(|recovery| recovery.tokens).unwrap_or(0);
+            outputs.push(OutputStats {
+                id,
+                original_tokens,
+                preview_tokens,
+                recovered_tokens,
+                net_tokens: original_tokens as isize - preview_tokens as isize - recovered_tokens as isize,
+                recovery_calls: recovery.map(|recovery| recovery.calls).unwrap_or(0),
+                recovery_tracked: recovery.map(|recovery| recovery.complete).unwrap_or(false),
+                ranges: recovery.map(|recovery| recovery.ranges.clone()).unwrap_or_default(),
+                preview_recovered,
+            });
+        }
+        Stats { messages: log.len(), folds: live_folds(&folds).len(), offloaded: state.next_offload, archived_tokens: log.iter().map(|e| e.tokens).sum(), shown_tokens, outputs }
     }
 
     /// Remove from the archive whatever contains one of `phrases` (lower

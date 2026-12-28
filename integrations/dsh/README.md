@@ -12,9 +12,9 @@ A dsh plugin that gives the agent two things:
   aside with a preview. Whatever was folded or put aside can be read back.
 
 It is the same memory and the same archive as the [Pi extension](../pi)
-uses, so a store can be shared between the two. There is no web interface:
-the plugin adds tools, a section of the system prompt and a `/memory`
-command, and nothing to dsh's web client.
+uses, so a store can be shared between the two. The plugin adds tools, a
+section of the system prompt, a `/memory` command and, in dsh's web client,
+a **Memory** view beside Chat and Trajectory.
 
 The folding technique is Penro Loop's (Xiangjin Xie, arXiv:2612.27532,
 <https://github.com/muzhi-xie/penro-loop>, Apache-2.0), implemented on
@@ -67,6 +67,30 @@ wins. All are optional.
 million tokens is a long and costly conversation before the first
 reminder. Set it to the size you want the session kept within.
 
+In the web client's **Memory** view, recording, folding, the folding policy,
+both reminder thresholds, the output threshold and the window override can
+also be tuned for one live session. Changes apply from the next agent step
+and are stored as `memst/settings` events in that session's log, so they
+survive a reload. **Use profile defaults** removes the session's overrides.
+The view refreshes its token, archive and memory counts every five seconds;
+**Sync archive now** writes the current conversation immediately. An **Offload
+efficiency** table shows each output's original, preview and recovered tokens,
+recovery calls and net saving. Negative net values identify repeated recovery
+that cost more context than it saved; a dash marks recovery history that
+predates tracking. A session that is not currently live opens as a read-only
+**Stored session** with the same archive and profile defaults; resume it to
+sync or change settings. The HTTP API accepts loopback requests only, with an
+additional same-origin marker for writes. Memory requests time out after 15
+seconds and show a retryable error rather than leaving the view loading
+indefinitely.
+
+The **Agent fleet** view shows the root session and every known subagent as a
+network. Summary cards and per-agent views expose model volume, peak requests,
+archive size, offload originals/previews/recoveries, net savings, negative
+outputs, folds, collapsed previews, shared-memory reads/writes and trace
+errors. It reads session history through DSH's `sessionQuery`, so stored
+subagents appear alongside live ones.
+
 ## What it does in a session
 
 - **System prompt.** A section explains the memory and, with folding on,
@@ -90,7 +114,12 @@ reminder. Set it to the size you want the session kept within.
   as it is, so that the start of each request does not change.
 - **Tool output.** Output over `offloadTokens` is put aside and the model is
   sent its first and last lines with the id to read the rest. Output dsh
-  has already spilled is left to dsh.
+  has already spilled is left to dsh. Recovery is guided toward targeted
+  queries: an offset past the end is refused with the output's size, and a
+  repeated non-query range carries an overlap warning. Once the recovered
+  ranges cover the whole output, dsh replaces the preview with a short marker
+  and MemSt removes its token cost, so a full recovery does not charge both
+  preview and original.
 - **Reminders.** Past `foldAt` of the window the model is reminded, at the
   start of a turn, that it can fold; past `foldUrgentAt`, at each step.
   Unlike in Pi, a reminder stays in dsh's log until a fold takes it in.

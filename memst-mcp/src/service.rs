@@ -396,7 +396,7 @@ impl MemoryService {
 
     /// The originals behind a fold, a message or an offloaded output.
     pub fn context_recover(&self, session: &str, id: &str, to: Option<&str>, offset: usize, budget: usize, queries: &[String]) -> Result<(String, usize), Refusal> {
-        self.context(session)?.recover(id, to, offset, budget.clamp(50, 50_000), queries, &self.transcript_reader(session)).map_err(Refusal::Invalid)
+        self.context(session)?.recover(id, to, offset, budget.clamp(50, 50_000), queries, &self.transcript_reader(session), !self.scope.read_only).map_err(Refusal::Invalid)
     }
 
     /// Put a large tool output aside, if it is over `threshold` tokens.
@@ -411,6 +411,16 @@ impl MemoryService {
         let context = self.context(session)?;
         let _lock = self.dir()?;
         context.offload(tool, text, threshold.max(200)).map_err(Refusal::Invalid)
+    }
+
+    /// Mark an offloaded preview as replaced by its full recovery.
+    pub fn context_collapse(&self, session: &str, id: &str) -> Result<(), Refusal> {
+        if self.scope.read_only {
+            return Err(Refusal::ReadOnly);
+        }
+        let context = self.context(session)?;
+        let _lock = self.dir()?;
+        context.collapse_preview(id).map_err(Refusal::Invalid)
     }
 
     /// Whether folding pays now; see [`crate::context::Context::advise`].

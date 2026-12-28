@@ -235,6 +235,14 @@ async fn a_host_folds_a_session_through_the_adapter() {
     let long = "result line\n".repeat(2000);
     let put: Value = serde_json::from_str(&call(&adapter, "context_offload", json!({"session": "s1", "tool": "bash", "text": long})).await.unwrap()).unwrap();
     assert_eq!(put["offloaded"]["id"], "t000001");
+    call(&adapter, "context_recover", json!({"session": "s1", "id": "t000001"})).await.unwrap();
+    let offloads: Value = serde_json::from_str(&call(&adapter, "context_status", json!({"session": "s1"})).await.unwrap()).unwrap();
+    assert_eq!(offloads["outputs"][0]["recovery_calls"], 1);
+    assert!(offloads["outputs"][0]["recovered_tokens"].as_u64().unwrap() > 0);
+    call(&adapter, "context_collapse", json!({"session": "s1", "id": "t000001"})).await.unwrap();
+    let collapsed: Value = serde_json::from_str(&call(&adapter, "context_status", json!({"session": "s1"})).await.unwrap()).unwrap();
+    assert_eq!(collapsed["outputs"][0]["preview_tokens"], 0);
+    assert_eq!(collapsed["outputs"][0]["preview_recovered"], true);
     let small: Value = serde_json::from_str(&call(&adapter, "context_offload", json!({"session": "s1", "text": "ok"})).await.unwrap()).unwrap();
     assert!(small["offloaded"].is_null());
 
