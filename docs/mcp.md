@@ -495,7 +495,8 @@ client cannot change what its client sends. The calls are made as
 | `context_replace` `{session, changes}` | Replaces ranges (`start_id`, `end_id`, `text`, or `text: null` to drop) with summaries |
 | `context_recover` `{session, id, to?, offset?, budget?, queries?}` | The originals behind a fold (`f…`), a message or range (`m…`), or an output put aside (`t…`). With `queries`, only the lines containing any of the words, each with its neighbours |
 | `context_offload` `{session, tool?, text, threshold?}` | Puts a tool output aside if it is over the threshold (2,500 tokens by default) and returns a preview |
-| `context_status` `{session}` | Counts, and the tokens archived and shown |
+| `context_collapse` `{session, id}` | Marks that the host replaced an offloaded preview with a short recovery marker, removing its token cost from per-output statistics |
+| `context_status` `{session}` | Counts, tokens archived and shown, and per-output original, preview, recovered and net tokens |
 | `context_advise` `{session, input, window, rates?, caution?}` | Whether folding pays now. Call once per request with the last request's input tokens and the window; `rates` are the prices of input, cached input and output (default 10, 1, 50). Returns `mode` (`none`, `pays`, `urgent`), a `notice` for the model, the range of finished work, and the two amounts compared |
 
 Rules a replace keeps: a range is whole groups (a tool call goes with its
@@ -505,6 +506,19 @@ A fold can take earlier folds in, and recovering it still reaches the
 original messages. A summary is shown on every later request, so one that
 reads like an instruction is refused, as a note that does is set aside;
 shown, it is fenced and marked as a record.
+
+Recovery is for selected details. An offset past the end is refused with the
+output's size. Repeated non-query ranges carry an overlap warning, since
+recovering the same text again cancels the context saved by offloading. The
+per-output counts in `context_status` persist in `state.json`; a read-only
+server reads them but does not update them. `recovery_tracked` is false for
+outputs created before recovery tracking, whose recovered count is unknown.
+Net tokens are original minus preview minus recovered, so a negative value
+means recovery cost more than it saved. The per-output `ranges` show which
+parts have been recovered. Once they cover the whole output, the host should
+replace the preview with a short marker and call `context_collapse`; its
+`preview_recovered` flag is then true and `preview_tokens` is zero, so a full
+recovery no longer charges both preview and original.
 
 A host that syncs does not also record: `context_sync` puts what was said
 into the transcript itself. Files are under
