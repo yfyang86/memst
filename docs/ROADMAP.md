@@ -634,6 +634,51 @@ has not been measured at all.
 command line report 1.3.0; the Pi package is 0.2.0 and the dsh plugin
 0.1.0. Release notes cover sprints 26 to 29.
 
+### Sprints 31 to 35: multi-hop search with a judge (after SAG2)
+
+The plan was agreed on 2026-12-29, from the design note "Decision-Gated
+Layered Retrieval-Augmented System Design" and SAG2 (arXiv:2610.22588,
+code in `Zleap-AI/SAG-Benchmark`). SAG2 becomes one search strategy:
+BM25 pools, a judge that scores each passage as evidence, and search
+terms taken from what the judge accepted. It is reimplemented in Rust
+(`memst-sag`), first faithfully, then with the note's corrections, each
+measured against the faithful port.
+
+**31. The engine without a model** *(done)*. Tokenizer, chunker, index
+with positions and three fields, BM25 as the reference scores it, search
+terms, pools, the loop and the final ordering, behind a `Judge` trait.
+Checked against SAG2's own code with a stand-in judge on MuSiQue,
+2WikiMultiHopQA and HotpotQA: all 3,000 questions give the same first
+pool, terms, later pools and final ten. With a judge that knows the gold
+passages, 8.57% of MuSiQue's gold passages never enter a pool (14.9% on
+four-fact questions). `benchmarks/results/sag/sprint31/REPORT.md`.
+
+**32. Judges and the published figures** *(planned)*. The hosted decision
+model (Jev, through OpenRouter), a general model in two forms (a rank and
+a probability), a local reranker if it fits; a journal of requests so a
+run can resume and be replayed. Done when MuSiQue with Jev is near the
+paper's 86.62 and its steps by hop (67.93 / 83.36 / 86.62).
+
+**33. Into MemSt** *(planned)*. `memst corpus` for documents; transcripts
+and notes as passages for `memory_read`; adding and removing single
+documents, so that forgetting reaches this index; an as-of filter; the
+trace in the audit log. Done when the sixty LongMemEval-S questions of
+sprint 22 are run with it against keyword and embedding search.
+
+**34. Knowing when it failed** *(planned)*. Per-stage estimators, the
+four kinds of failure, continue / stop / abstain at each hop, judge
+calibration, and the cascade from a direct lookup to this search. Done
+when thresholds fixed on half of MuSiQue hold on the other half and on
+2Wiki, with abstentions counted against it.
+
+**35. Better terms, and release** *(planned)*. A check that a term
+followed from a seed names the same thing in the passages it brings; a
+decision per term; a bounded sweep of the four sizes by number of hops;
+documents; release 1.4.0.
+
+Left out of these five: a term registry, learned-sparse and dense first
+pools, a distilled judge of our own, the extraction write path.
+
 ## Future work
 
 - **A second client.** Every result on memory in use comes from Pi with

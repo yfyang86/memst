@@ -35,3 +35,18 @@ With a judge that knows the gold passages (score 1 for gold, 0 otherwise) the lo
 lexical side alone allows: the share of gold passages that enter a pool at all by hop 0, 1 and 2, and
 the share that never do. That is the ceiling any judge works under, and the bridge-breakage rate the
 design note asks to be recorded.
+
+### Result
+
+All six pass; every step is the same for all 3,000 questions. The numbers, the ceiling measured
+with a judge that knows the gold passages, and what differs from the plan are in
+`benchmarks/results/sag/sprint31/REPORT.md`.
+
+## Files
+
+| File | What |
+|---|---|
+| `reference.py` | Runs SAG2's code with the stand-in judge on a dataset and writes what it did |
+| `fixture.py` | Writes `memst-sag/tests/fixture/reference.json`, the small corpus `cargo test` compares against |
+| `../../memst-sag/examples/tokens.rs` | Compares word lists with the reference |
+| `../../memst-sag/examples/parity.rs` | Compares the index, hop 0, the terms, the pools and the final list; measures the ceiling |
