@@ -1,0 +1,62 @@
+{
+  "dataset": "2wikimultihopqa",
+  "documents": 6119,
+  "examples of differences": [],
+  "hop 0": {
+    "largest relative score difference": 5.877931384990766e-16,
+    "recall@10 ours": 71.63,
+    "recall@10 reference": 71.63,
+    "same list, same order %": 100.0,
+    "same set %": 100.0
+  },
+  "index": {
+    "build seconds": 0.6,
+    "same passages as the reference": true
+  },
+  "loop with the stand-in judge": {
+    "ms per question": 6.69,
+    "recall@10 ours": 97.05,
+    "recall@10 reference": 97.05,
+    "same ten %": 100.0,
+    "same ten in the same order %": 100.0
+  },
+  "passages": 6245,
+  "pools": {
+    "every pool the same %": 100.0
+  },
+  "questions": 1000,
+  "terms of hop 1": {
+    "questions with a hop 1": 1000,
+    "same list %": 100.0
+  },
+  "with a judge that knows the gold passages": {
+    "by hop 1 %": 96.84,
+    "by hop 2 %": 97.17,
+    "by number of gold passages": [
+      {
+        "by hop 1": 97.78,
+        "by hop 2": 98.04,
+        "gold passages": 2,
+        "in a pool by hop 0": 83.99,
+        "never": 1.96,
+        "questions": 765
+      },
+      {
+        "by hop 1": 95.32,
+        "by hop 2": 95.74,
+        "gold passages": 4,
+        "in a pool by hop 0": 58.94,
+        "never": 4.26,
+        "questions": 235
+      }
+    ],
+    "gold passages": 2470,
+    "in a pool by hop 0 %": 74.45,
+    "never %": 2.83,
+    "questions with every gold passage in a pool by hop 0 / 1 / 2 %": [
+      52.7,
+      92.3,
+      93.1
+    ]
+  }
+}
