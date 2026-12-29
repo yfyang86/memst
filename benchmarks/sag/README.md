@@ -1,0 +1,37 @@
+# Multi-hop lexical search (after SAG2): checks
+
+`memst-sag` is a Rust port of SAG2 (`Zleap-AI/SAG-Benchmark`, directory `sag2/`, commit `bb7f827`, MIT).
+This directory holds what the port is checked against and the results.
+
+## Sprint 31: the engine without a model
+
+The reference is SAG2's own Python code, run on the three paper datasets (MuSiQue, 2WikiMultiHopQA,
+HotpotQA; 1,000 questions each, from `osunlp/HippoRAG_2` at revision `5ec05b38`), with a **stand-in judge**
+in place of the hosted one: a gold passage scores `0.9 + 0.1·h`, any other `0.5·h`, where `h` is a hash of
+the question and the passage number. It needs no model and no key, and the port given the same judge
+has to make the same choices at every step. `reference.py` writes, per question, the hop-0 list, the
+search terms of each hop, the pools and the final list.
+
+### Criteria (written before the index and the loop were built)
+
+The tokenizer was compared while it was being written (MuSiQue: 24,312 of 24,312 texts give the same
+words), so it is reported, not a criterion. The rest was fixed before any of it existed:
+
+| # | What | Pass |
+|---|---|---|
+| 1 | Words: texts and questions of all three datasets | ≥ 99.9% give the same word list |
+| 2 | Hop 0 (BM25): the 100 passages and their order | the same for ≥ 99% of the 3,000 questions |
+| 3 | Hop 0 recall@10 | within 0.2 points of the reference run on each dataset, and within 1.0 of the BM25 figures the paper uses (54.50 / 71.58 / 86.95) |
+| 4 | Search terms: the twenty terms of hop 1 | the same list for ≥ 97% of questions |
+| 5 | Whole loop with the stand-in judge: the final ten passages | the same set for ≥ 97% of questions; recall@10 within 0.3 points on each dataset |
+| 6 | Speed | MuSiQue index built in under 15 s (the reference took 14.9 s); the loop without judge time under 50 ms per question on one core |
+
+A criterion that fails is reported as failed, with the cause if it was found. Differences that remain
+are listed with an example each.
+
+### Measured, not judged
+
+With a judge that knows the gold passages (score 1 for gold, 0 otherwise) the loop shows what the
+lexical side alone allows: the share of gold passages that enter a pool at all by hop 0, 1 and 2, and
+the share that never do. That is the ceiling any judge works under, and the bridge-breakage rate the
+design note asks to be recorded.
