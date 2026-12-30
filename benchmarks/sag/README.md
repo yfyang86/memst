@@ -196,3 +196,23 @@ and the mark's lift to pass with a wide margin of error, and would not be
 surprised by a mark that fires on a fifth of the questions where one in
 fourteen is incomplete. If so, that is the finding: the threshold is a
 cardinal use of an ordinal instrument and does not travel.
+
+### Result
+
+All five criteria pass. `benchmarks/results/sag/sprint34/REPORT.md`.
+
+| | MuSiQue (test half) | 2Wiki |
+|---|---|---|
+| recall@10, gate against every hop | 85.83 / 86.08 | 97.28 / 97.67 |
+| judgments, share of every hop | 89.1% | 66.7% |
+| marked as lacking | 28.8%, of which 60.4% incomplete (all: 32.8%) | 13.3%, of which 33.8% incomplete (all: 7.4%) |
+| unmarked and complete | 78.4% | 96.7% |
+| AUC of "enough?" after rounds 1, 2, 3 | 0.85, 0.78, 0.78 | 0.94, 0.91, 0.91 |
+
+Of the needed passages that are missed, 60% on MuSiQue and 97% on 2Wiki
+are missed because the terms taken from a found passage did not reach
+the next one; first-hop misses are 3% and none. The judge's scores order
+passages very well and are not probabilities: the same number means
+something else in another round and on another corpus. On conversations
+the gate fitted here does not help (`benchmarks/sessions/README.md`,
+round 15).

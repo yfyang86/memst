@@ -680,11 +680,23 @@ hops. Departure from the plan: a document index is made anew from its
 folder (a second for ten thousand passages) and not edited in place.
 `benchmarks/sessions/README.md`, round 14.
 
-**34. Knowing when it failed** *(planned)*. Per-stage estimators, the
-four kinds of failure, continue / stop / abstain at each hop, judge
-calibration, and the cascade from a direct lookup to this search. Done
-when thresholds fixed on half of MuSiQue hold on the other half and on
-2Wiki, with abstentions counted against it.
+**34. Knowing when it failed** *(done)*. After each round the judge can
+be asked whether the ten best passages hold everything the question needs
+(`Judge::enough`). With a `Gate` the search stops when they do and marks
+its result `Lacking` when it ends without. Thresholds fixed on half of
+MuSiQue, tested once on the other half and on 2Wiki: recall@10 85.83
+against 86.08 and 97.28 against 97.67, with 89% and 67% of the judgments;
+a marked result is incomplete 1.8 and 4.6 times as often as any. All five
+criteria pass. Of the needed passages that are missed, 60% and 97% are
+missed because the terms from a found passage did not reach the next;
+3% and none are first-hop misses (`assess::failures`). The judge's
+scores order passages (AUC 0.97 and up) and are not probabilities. In
+memory the same gate did not help (80.0% against 85.0%, no saving), so
+it is an option and off. Departures from the plan: the cascade is "stop
+after the first round when it is enough", not a separate direct lookup;
+no judge of our own was calibrated; the mark was not used to escalate,
+there being nothing to escalate to.
+`benchmarks/results/sag/sprint34/REPORT.md`.
 
 **35. Better terms, and release** *(planned)*. A check that a term
 followed from a seed names the same thing in the passages it brings; a

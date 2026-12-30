@@ -1260,6 +1260,44 @@ corpus, where it fires on a third of the questions, and here it may fire
 on questions that count over many sessions and push the agent to say it
 does not know when it does. We do not know which effect is larger.
 
+### Round 15 results
+
+One run (`sessions-round15-gate`), nothing changed afterwards.
+
+| Search | Judged right | knowledge-update | multi-session | Judge cost a question |
+|---|---|---|---|---|
+| hops, every hop (round 14) | 85.0% | 26 of 27 | 25 of 27 | $0.0099 |
+| hops with the gate | 80.0% | 26 of 27 | 22 of 27 | $0.0099 |
+
+- **G1: pass, on the threshold exactly.** 80.0% against 85.0%: −5.0
+  points (95% interval −11.7 to 0.0). Three multi-session questions were
+  right before and are wrong now; none the other way.
+- **G2: fail.** $0.596 for the sixty against $0.592: no saving.
+
+Of 290 searches, 11 stopped early and 53 ended marked as lacking. The
+judge almost never finds a round of transcript entries "enough" at the
+threshold fitted on MuSiQue, so nearly every hop is still made, and the
+asking is paid on top.
+
+**What we expected and what happened.** We expected G2 to pass easily
+"if the judge finds most first rounds enough"; it finds 4% enough. We did
+not know which way the mark would push the agent. The six abstention
+questions are unchanged: the agent already declined on all six in round
+14, in its own words, and they are scored wrong for another reason (the
+scorer does not read its wording as declining; "reading abstentions
+fairly" in the report counts them). So the mark had nothing to add there.
+None of the three questions lost was answered "I do not know": each gave
+a definite answer that was wrong. With one run each
+we cannot tell that from the variation between runs.
+
+The gate is therefore left off for memory, and is an option
+(`--search-gate`). What round 14 found stands: for conversations, the
+judge with no hops (`--search-hops 0`) gives 83.3% at a quarter of the
+cost. Not done: fitting thresholds on conversations (sixty questions are
+too few to fit and to test), and finding out why the judge so rarely
+finds transcript entries enough; the searches an agent makes are often
+keywords and not questions, which may be part of it.
+
 ## Limits
 
 The second runs of both rounds were made on the scenarios the fixes were
