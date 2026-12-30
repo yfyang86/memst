@@ -1119,6 +1119,55 @@ client needs the same. For clients that can run a command on each message
 which does what the Pi extension does. It is tested as a command and has
 not been tried with such a client.
 
+## Round 14 (sprint 33): search in several hops behind the memory tools
+
+`memst mcp --search hops --judge <kind>` searches memory as `memst-sag`
+does: by word, then a judge says which of the entries found are needed for
+the question, and their rare words and names are searched in turn, up to
+two hops. Round 14 puts it on the sixty questions of rounds 10 and 11.
+Written before the first run.
+
+```bash
+python -m benchmarks.sessions.lme --search hops --judge jev --judge-budget 0.08 \
+    --compare benchmarks/results/sessions-round10-read-path/answers.jsonl \
+    --out benchmarks/results/sessions-round14-hops ...
+```
+
+Round 10's setting with one change: the server ranks with the hops and the
+hosted judge (Jev 1.13 through OpenRouter). No embeddings. The same sixty
+questions, agent, model and grader.
+
+**Spending.** The judge is paid by the token, and a transcript entry is
+much longer than a benchmark passage. The server of one question may spend
+$0.08 on the judge; past that it searches plainly, and the audit log says
+so. Sixty questions can so cost $4.80 at most. Before the sixty, the first
+four questions are run once to see what a question costs
+(`sessions-round14-pilot`); they are not a measurement, nothing is changed
+on what they answer, and they are run again with the rest. If they show
+that most questions would reach the limit, the run is made on fewer hops
+or a smaller pool, and that is said here before it is made.
+
+| # | Criterion | Passes if |
+|---|---|---|
+| H1 | Searching in hops does not make the agent worse than keyword search | judged accuracy on the sixty not below round 10's 71.7% |
+| H2 | It stays within the spending limit and says when it fell back | total judge cost at most $4.80; every fallback is in the audit log |
+
+Reported without a threshold: the difference from round 11 (embeddings,
+83.3%) with a 95% interval, by question type; the judge's cost, the
+searches and the seconds per question; how many searches fell back.
+
+Expected beforehand. These are not the questions the method was built
+for. A MuSiQue question needs a passage that shares no word with it and is
+reached through another; a LongMemEval question mostly needs entries that
+say the thing in other words (where embeddings helped: 71.7 to 83.3) or
+many entries to be counted. So we expect H1 to pass by a little, from the
+judge removing entries that match by word and do not bear on the
+question, and the result to stay below round 11's. One way it may do
+worse than keyword search: the judge's criterion is "needed to answer",
+and for a question that asks to count things over many sessions it may
+keep three entries where forty were wanted; `memory_read` over
+transcripts shows up to forty entries and would then show few.
+
 ## Limits
 
 The second runs of both rounds were made on the scenarios the fixes were

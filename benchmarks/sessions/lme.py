@@ -200,6 +200,9 @@ def main():
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--embedder", default="none", help="none, or the embedder the memory server searches by meaning with (local, http, auto)")
+    parser.add_argument("--search", default="plain", help="plain, or hops: the memory server searches in several hops with a judge")
+    parser.add_argument("--judge", default="jev", help="with --search hops: jev, chat-number or chat-order")
+    parser.add_argument("--judge-budget", default="0.15", help="with --search hops: dollars one question's server may spend on the judge")
     parser.add_argument("--with-pass", action="store_true", help="run the offline pass over the whole history before asking, so that memory holds notes and pages as well as transcripts")
     parser.add_argument("--pass-chars", type=int, default=120_000, help="transcript text read by one pass")
     parser.add_argument("--passes-max", type=int, default=12)
@@ -211,6 +214,12 @@ def main():
     args = parser.parse_args()
     args.memst = str(Path(args.memst).resolve())
     os.environ["MEMST_EMBEDDER"] = args.embedder
+    os.environ["MEMST_SEARCH"] = args.search
+    if args.search == "hops":
+        os.environ["MEMST_JUDGE"] = args.judge
+        os.environ["MEMST_JUDGE_BUDGET"] = args.judge_budget
+        # The key is put in on the way out where a proxy holds it; otherwise it is the caller's to set.
+        os.environ.setdefault("MEMST_JUDGE_KEY", "proxy-injected")
     types = args.types.split(",")
     conversations = load_longmemeval(Path(args.data), per_type=args.per_type, types=types)
     out = Path(args.out)
