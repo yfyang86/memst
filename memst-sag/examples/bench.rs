@@ -1,7 +1,7 @@
 //! Run the search with a real judge on one of the paper's datasets.
 //!
 //!     cargo run --release -p memst-sag --example bench -- <data dir> <dataset> <judge> <out.jsonl>
-//!         [--limit N] [--offset N] [--workers N] [--journal DIR] [--budget DOLLARS] [--offline] [--trace] [--enough] [--only even|odd] [--gate STOP,FLAG]
+//!         [--limit N] [--offset N] [--workers N] [--journal DIR] [--budget DOLLARS] [--offline] [--trace] [--enough] [--only even|odd] [--gate STOP,FLAG] [--follow N] [--terms L] [--pool B]
 //!         [--url URL --model NAME]
 //!
 //! `<judge>` is `jev` (the hosted decision model), `chat-number` or `chat-order` (a chat model, by
@@ -108,7 +108,14 @@ fn main() -> anyhow::Result<()> {
         let (stop, flag) = text.split_once(',').expect("--gate STOP,FLAG");
         memst_sag::Gate { stop: stop.parse().unwrap(), flag: flag.parse().unwrap() }
     });
-    let config = Config { gate, ..Config::default() };
+    // --follow N: the judge chooses each hop's terms from the N weightiest. --terms L, --pool B: sizes.
+    let mut config = Config { gate, chosen_from: option("--follow").map(|v| v.parse().unwrap()), ..Config::default() };
+    if let Some(terms) = option("--terms") {
+        config.terms = terms.parse().unwrap();
+    }
+    if let Some(pool) = option("--pool") {
+        config.pool = pool.parse().unwrap();
+    }
 
     std::thread::scope(|scope| {
         for _ in 0..workers {
@@ -145,7 +152,7 @@ fn main() -> anyhow::Result<()> {
                     let row = json!({
                         "question_index": i, "id": sample.get("_id").or(sample.get("id")), "question": question, "gold": gold.len(),
                         "metrics": metrics(&index, &full, &gold, found.passages.iter().map(|p| p.id)),
-                        "stages": stages, "judgments": found.trace.judgments, "hops": found.trace.hops.len(), "ended": found.trace.ended,
+                        "stages": stages, "judgments": found.trace.judgments, "term_judgments": found.trace.term_judgments, "hops": found.trace.hops.len(), "ended": found.trace.ended,
                         "documents": top, "retrieved_docs": top.iter().map(|d| &full[d]).collect::<Vec<_>>(),
                         "scores": found.passages.iter().take(10).map(|p| p.score).collect::<Vec<_>>(),
                         "verdict": format!("{:?}", found.verdict), "asked": found.trace.hops.iter().map(|step| step.enough).collect::<Vec<_>>(),
