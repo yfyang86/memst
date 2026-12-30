@@ -27,6 +27,8 @@ mod fold_table;
 
 pub mod chunk;
 pub mod index;
+#[cfg(feature = "judges")]
+pub mod judge;
 pub mod names;
 pub mod search;
 pub mod token;

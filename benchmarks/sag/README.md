@@ -50,3 +50,40 @@ with a judge that knows the gold passages, and what differs from the plan are in
 | `fixture.py` | Writes `memst-sag/tests/fixture/reference.json`, the small corpus `cargo test` compares against |
 | `../../memst-sag/examples/tokens.rs` | Compares word lists with the reference |
 | `../../memst-sag/examples/parity.rs` | Compares the index, hop 0, the terms, the pools and the final list; measures the ceiling |
+
+## Sprint 32: real judges
+
+The hosted decision model (Jev, `typesafe/jev-1.13` through OpenRouter) and a chat model in two
+forms, behind the `Judge` trait, with a journal of answers on disk.
+
+The key for Jev allows $5. The reference's full MuSiQue run cost $4.33, so the runs are subsets,
+and each is compared **on the same questions** with the per-question records SAG2 published
+(`results/controls/sag2_h2/questions.jsonl` for MuSiQue, `results/benchmarks/*/questions.jsonl`
+for the other two). Comparing the same questions removes the sampling error of a subset; what
+remains is whatever the model does differently from one day to another.
+
+### Criteria (written before any request to a judge was made for a measurement)
+
+One test request was made to check the key (two made-up passages).
+
+| # | What | Pass |
+|---|---|---|
+| 1 | MuSiQue, first 600 questions, Jev: recall@10 of the final list | within 1.5 points of the reference on the same 600 |
+| 2 | The same run by stage: recall@10 after hop 0 and after hop 1 | each within 1.5 points of the reference on the same 600 |
+| 3 | Judgments per question | mean within 2% of the reference on the same 600 |
+| 4 | Cost of the 600 | at most $2.90 (the reference's price for 600 is $2.60) |
+| 5 | 2WikiMultiHopQA and HotpotQA, first 150 questions each, Jev: recall@10 | each within 2.0 points of the reference on the same 150 |
+| 6 | Replay | the MuSiQue run again from the journal makes no request and writes the same lists |
+
+Reported, not judged: for how many questions the final ten are the same documents as the
+reference's; all-evidence@10; recall by number of gold passages.
+
+### Measured: a chat model as judge
+
+`deepseek-flash` on the first 100 MuSiQue questions, asked for a number per passage and asked for
+an order. The paper's general model reached 64.52 (number) and 76.90 (order) on the full set where
+Jev reached 86.62. Expected here, stated before the run: both below Jev on the same 100, and the
+order form above the number form. Neither is a criterion; the result is reported either way.
+
+Not done in this sprint: a local reranker (the paper's best one is five points under Jev and needs
+a GPU) and the open-weight decision models, which need a machine to host them.
