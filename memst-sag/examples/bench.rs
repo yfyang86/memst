@@ -1,7 +1,7 @@
 //! Run the search with a real judge on one of the paper's datasets.
 //!
 //!     cargo run --release -p memst-sag --example bench -- <data dir> <dataset> <judge> <out.jsonl>
-//!         [--limit N] [--offset N] [--workers N] [--journal DIR] [--budget DOLLARS] [--offline]
+//!         [--limit N] [--offset N] [--workers N] [--journal DIR] [--budget DOLLARS] [--offline] [--trace] [--enough] [--only even|odd] [--gate STOP,FLAG]
 //!         [--url URL --model NAME]
 //!
 //! `<judge>` is `jev` (the hosted decision model), `chat-number` or `chat-order` (a chat model, by
@@ -68,6 +68,9 @@ fn main() -> anyhow::Result<()> {
     if let Some(budget) = option("--budget") {
         service = service.with_budget(budget.parse()?);
     }
+    let with_trace = args.iter().any(|a| a == "--trace");
+    let with_enough = args.iter().any(|a| a == "--enough");
+    let only = option("--only");
     if args.iter().any(|a| a == "--offline") {
         service = service.offline();
     }
@@ -95,12 +98,17 @@ fn main() -> anyhow::Result<()> {
     let index = builder.finish();
 
     let done: HashSet<u64> = std::fs::read_to_string(out).unwrap_or_default().lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).filter_map(|row| row["question_index"].as_u64()).collect();
-    let todo: Vec<usize> = (offset..samples.len().min(offset.saturating_add(limit))).filter(|i| !done.contains(&(*i as u64))).collect();
+    let todo: Vec<usize> = (offset..samples.len().min(offset.saturating_add(limit))).filter(|i| !done.contains(&(*i as u64))).filter(|i| match only.as_deref() { Some("even") => i % 2 == 0, Some("odd") => i % 2 == 1, _ => true }).collect();
     eprintln!("{name}: {} passages; {} questions to run, {} already done", index.len(), todo.len(), done.len());
     let file = Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(out)?);
     let next = AtomicUsize::new(0);
     let failed = Mutex::new(Vec::<String>::new());
-    let config = Config::default();
+    // --gate STOP,FLAG: ask after each round whether the best ten are enough, and act on it.
+    let gate = option("--gate").map(|text| {
+        let (stop, flag) = text.split_once(',').expect("--gate STOP,FLAG");
+        memst_sag::Gate { stop: stop.parse().unwrap(), flag: flag.parse().unwrap() }
+    });
+    let config = Config { gate, ..Config::default() };
 
     std::thread::scope(|scope| {
         for _ in 0..workers {
@@ -140,8 +148,34 @@ fn main() -> anyhow::Result<()> {
                         "stages": stages, "judgments": found.trace.judgments, "hops": found.trace.hops.len(), "ended": found.trace.ended,
                         "documents": top, "retrieved_docs": top.iter().map(|d| &full[d]).collect::<Vec<_>>(),
                         "scores": found.passages.iter().take(10).map(|p| p.score).collect::<Vec<_>>(),
+                        "verdict": format!("{:?}", found.verdict), "asked": found.trace.hops.iter().map(|step| step.enough).collect::<Vec<_>>(),
                         "pool_gold": found.trace.hops.iter().map(|step| step.pool.iter().filter(|id| gold.contains(&full[&index.passage(**id).document])).count()).collect::<Vec<_>>(),
                     });
+                    let mut row = row;
+                    // Asked of the best ten after each round: do they hold everything?
+                    let mut enough: Vec<Option<f64>> = Vec::new();
+                    if with_enough {
+                        for step in &found.trace.hops {
+                            let top: Vec<&memst_sag::Passage> = step.scored.iter().take(10).map(|(id, _)| index.passage(*id)).collect();
+                            enough.push(if top.is_empty() { None } else { judge.enough(question, &top).unwrap_or_else(|error| { eprintln!("question {i}: {error:#}"); None }) });
+                        }
+                        row["enough"] = json!(enough);
+                    }
+                    if with_trace {
+                        // Everything a later analysis needs, so that it can be made without the judge.
+                        let is_gold = |id: u32| gold.contains(&full[&index.passage(id).document]);
+                        row["trace"] = json!({
+                            "gold_passages": index.passages().iter().filter(|p| is_gold(p.id)).map(|p| p.id).collect::<Vec<_>>(),
+                            "failures": memst_sag::assess::failures(&found, &index.passages().iter().filter(|p| is_gold(p.id)).map(|p| p.id).collect::<Vec<_>>(), 10, 0.1).into_iter().map(|(id, class)| json!([id, class.name()])).collect::<Vec<_>>(),
+                            "final": found.passages.iter().take(20).map(|p| json!([p.id, p.score, is_gold(p.id) as u8])).collect::<Vec<_>>(),
+                            "hops": found.trace.hops.iter().map(|step| json!({
+                                "pool": step.pool,
+                                "scored": step.scored.iter().map(|(id, score)| json!([id, score, is_gold(*id) as u8])).collect::<Vec<_>>(),
+                                "seeds": step.seeds, "evidence": step.evidence,
+                                "terms": step.terms.len(), "searched": step.searched.len(),
+                            })).collect::<Vec<_>>(),
+                        });
+                    }
                     let mut file = file.lock().unwrap();
                     writeln!(file, "{row}").unwrap();
                     if at % 25 == 0 {

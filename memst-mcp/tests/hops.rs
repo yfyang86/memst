@@ -152,3 +152,41 @@ fn the_past_is_searched_as_it_stood_and_without_what_was_forgotten_since() {
     // Forgetting reaches the past: the judge is not shown what was forgotten since.
     assert!(!seen.iter().any(|t| t.contains("48151")), "{seen:?}");
 }
+
+/// A judge with a say on the whole result.
+struct Sure(f64);
+impl memst_sag::Judge for Sure {
+    fn score(&mut self, _: &str, candidates: &[&Passage], _: &[Evidence]) -> anyhow::Result<Vec<f64>> {
+        Ok(vec![0.6; candidates.len()])
+    }
+    fn enough(&mut self, _: &str, _: &[&Passage]) -> anyhow::Result<Option<f64>> {
+        Ok(Some(self.0))
+    }
+}
+
+#[tokio::test]
+async fn a_result_the_judge_did_not_find_enough_is_given_with_a_warning() {
+    use memst_mcp::{McpAdapter, McpContent, McpToolCall};
+    async fn call(adapter: &McpAdapter, name: &str, arguments: serde_json::Value) -> String {
+        let result = adapter.handle_tool_call(McpToolCall { name: name.to_string(), arguments }).await;
+        let McpContent::Text { text } = &result.content[0] else { panic!("expected text") };
+        text.clone()
+    }
+    let ask = |sure: f64| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let hops = Hops { judge: Arc::new(move || Box::new(Sure(sure))), config: Config { gate: Some(memst_sag::Gate::default()), ..Config::default() }, floor: 0.1, spent: None };
+        let memory = Arc::new(open(dir.path()).with_hops(hops));
+        said(&memory);
+        let adapter = McpAdapter::connected(memory.clone());
+        let found = call(&adapter, "memory_search", serde_json::json!({"query": "Where does Thibault work?", "scope": "transcripts"})).await;
+        let read = call(&adapter, "memory_read", serde_json::json!({"query": "Where does Thibault work?", "scope": "transcripts"})).await;
+        let log = std::fs::read_to_string(memory.audit_path()).unwrap();
+        (found, read, log)
+    };
+    let (found, read, log) = ask(0.05).await;
+    assert!(found.contains("could not confirm") && read.contains("could not confirm"), "{found}");
+    assert!(log.contains("verdict: lacking"));
+    let (found, read, log) = ask(0.95).await;
+    assert!(!found.contains("could not confirm") && !read.contains("could not confirm"));
+    assert!(log.contains("verdict: enough") && log.contains("ended early: the judge found the passages enough"), "{log}");
+}

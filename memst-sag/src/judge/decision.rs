@@ -1,6 +1,6 @@
 //! A decision model: one calibrated number per passage (Jev, through OpenRouter's decisions interface).
 
-use super::{number, state, tokens, Service, CRITERION, FALSE, TRUE};
+use super::{number, state, tokens, Service, CRITERION, ENOUGH, ENOUGH_FALSE, ENOUGH_TRUE, FALSE, TRUE};
 use crate::index::Passage;
 use crate::search::{Evidence, Judge};
 use anyhow::{bail, Context, Result};
@@ -51,6 +51,13 @@ impl Decision {
 }
 
 impl Judge for Decision {
+    fn enough(&mut self, question: &str, passages: &[&Passage]) -> Result<Option<f64>> {
+        let text = |s: &str| serde_json::to_string(s).unwrap();
+        let shown: Vec<Evidence> = passages.iter().map(|passage| Evidence { passage, earlier: None }).collect();
+        let one = format!("{{\"type\":\"noul\",\"instructions\":{{\"question\":{}}},\"criteria\":{{\"true\":{},\"false\":{}}}}}", text(ENOUGH), text(ENOUGH_TRUE), text(ENOUGH_FALSE));
+        Ok(Some(self.ask(&state(question, &shown), &[(0, one)])?[0]))
+    }
+
     fn score(&mut self, question: &str, candidates: &[&Passage], evidence: &[Evidence]) -> Result<Vec<f64>> {
         let text = |s: &str| serde_json::to_string(s).unwrap();
         let state_text = state(question, evidence);

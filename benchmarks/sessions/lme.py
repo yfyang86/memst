@@ -100,6 +100,8 @@ def ask(args, conversation, judge_client) -> dict:
                 note = entry.get("note") or ""
                 if entry.get("outcome") == "ok":
                     hops["searches"] += 1
+                    hops["early"] = hops.get("early", 0) + ("found the passages enough" in note)
+                    hops["lacking"] = hops.get("lacking", 0) + ("verdict: lacking" in note)
                     found = re.search(r"(\d+) judgments", note)
                     hops["judgments"] += int(found.group(1)) if found else 0
                     cost = re.search(r"cost so far \$([0-9.]+)", note)
@@ -220,6 +222,7 @@ def main():
     parser.add_argument("--embedder", default="none", help="none, or the embedder the memory server searches by meaning with (local, http, auto)")
     parser.add_argument("--search", default="plain", help="plain, or hops: the memory server searches in several hops with a judge")
     parser.add_argument("--search-hops", default="2", help="with --search hops: hops after the first search, 0 to 2")
+    parser.add_argument("--search-gate", action="store_true", help="with --search hops: the judge says after each round whether what was found is enough")
     parser.add_argument("--judge", default="jev", help="with --search hops: jev, chat-number or chat-order")
     parser.add_argument("--judge-budget", default="0.15", help="with --search hops: dollars one question's server may spend on the judge")
     parser.add_argument("--with-pass", action="store_true", help="run the offline pass over the whole history before asking, so that memory holds notes and pages as well as transcripts")
@@ -237,6 +240,8 @@ def main():
     if args.search == "hops":
         os.environ["MEMST_JUDGE"] = args.judge
         os.environ["MEMST_SEARCH_HOPS"] = args.search_hops
+        if args.search_gate:
+            os.environ["MEMST_SEARCH_GATE"] = "true"
         os.environ["MEMST_JUDGE_BUDGET"] = args.judge_budget
         # The key is put in on the way out where a proxy holds it; otherwise it is the caller's to set.
         os.environ.setdefault("MEMST_JUDGE_KEY", "proxy-injected")
@@ -273,6 +278,7 @@ def main():
             "cost_total": round(sum(r["hops"]["cost"] for r in rows), 4), "cost_mean": round(sum(r["hops"]["cost"] for r in rows) / len(rows), 4),
             "searches_mean": round(sum(r["hops"]["searches"] + r["hops"]["fell_back"] for r in rows) / len(rows), 2),
             "judgments_mean": round(sum(r["hops"]["judgments"] for r in rows) / len(rows), 1),
+            "gate": bool(args.search_gate), "stopped_early": sum(r["hops"].get("early", 0) for r in rows), "marked_lacking": sum(r["hops"].get("lacking", 0) for r in rows), "searches": sum(r["hops"]["searches"] for r in rows),
             "fell_back": sum(r["hops"]["fell_back"] for r in rows), "questions_with_a_fallback": sum(1 for r in rows if r["hops"]["fell_back"]),
             "seconds_mean": round(sum(r.get("seconds", 0) for r in rows) / len(rows), 1),
         }
@@ -286,6 +292,8 @@ def main():
     if "hops" in summary:
         h = summary["hops"]
         report += f"\nMemory was searched in hops with the judge `{h['judge']}`: {h['searches_mean']} searches and {h['judgments_mean']} judgments a question, ${h['cost_mean']} a question and ${h['cost_total']} in all (limit ${h['budget_per_question']} a question), {h['seconds_mean']} s a question. {h['fell_back']} searches in {h['questions_with_a_fallback']} questions fell back to plain search.\n"
+        if h["gate"]:
+            report += f"\nWith the gate: of {h['searches']} searches, {h['stopped_early']} stopped early and {h['marked_lacking']} ended marked as lacking.\n"
     if "embedding" in summary:
         report += f"\nBefore the question, every entry of the history was embedded with `{summary['embedding']['embedder']}`: {summary['embedding']['seconds_mean']} s a history on average.\n"
     if "against_compared_run" in summary:

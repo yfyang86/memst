@@ -359,6 +359,7 @@ first three are still given. The method is SAG2's (`memst-sag`, see
 | `--judge jev\|chat-number\|chat-order` (`MEMST_JUDGE`) | `jev` is the hosted decision model SAG2 was measured with, at OpenRouter; the chat forms ask any chat model for a number per entry, or for an order |
 | `--judge-url`, `--judge-model` | where the judge is, if not the default for its kind |
 | `--search-hops 0\|1\|2` (`MEMST_SEARCH_HOPS`) | at 0 the judge only chooses among what the words found |
+| `--search-gate` (`MEMST_SEARCH_GATE`) | after each round, ask the judge whether what was found is enough: stop if so, and say in the reply when the search ended without |
 | `MEMST_JUDGE_BUDGET` | dollars; once a judge that reports its cost has cost that much in this process, search is plain |
 
 **The judge reads your memory.** Every entry it is asked about is sent to
@@ -382,6 +383,17 @@ at about a cent a question. With the judge and no hops it was right on
 83.3% at a quarter of a cent: on these questions the gain is the judge
 choosing among what the words found, and the hops add nothing that sixty
 questions can show (`benchmarks/sessions`, round 14).
+
+With `--search-gate` the judge is also asked, after each round, whether
+the entries found hold everything the question needs. On encyclopedia
+questions that keeps recall within half a point while making a tenth to a
+third fewer judgments, and a result it marks is incomplete two to five
+times as often as any (`benchmarks/results/sag/sprint34/REPORT.md`). On
+conversations it did not help: 80.0% against 85.0% on the same sixty
+questions and no saving, because the judge rarely finds transcript entries
+enough at thresholds fitted elsewhere (round 15). It is off unless asked
+for. `memst corpus search --gate` does the same for documents and prints
+when the judge did not find the passages enough.
 
 For a folder of documents there is `memst corpus`:
 

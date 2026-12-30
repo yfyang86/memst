@@ -25,6 +25,7 @@
 
 mod fold_table;
 
+pub mod assess;
 pub mod chunk;
 pub mod index;
 #[cfg(feature = "judges")]
@@ -34,4 +35,4 @@ pub mod search;
 pub mod token;
 
 pub use index::{Builder, Hit, Index, Passage};
-pub use search::{Config, Evidence, Found, HopTrace, Judge, Scored, Term, Trace};
+pub use search::{Config, Evidence, Found, Gate, HopTrace, Judge, Scored, Term, Trace, Verdict};

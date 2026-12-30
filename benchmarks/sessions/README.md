@@ -1225,6 +1225,79 @@ embeddings for the first search; anything beyond these sixty questions,
 one model and one run each (the agent's answers vary between runs, and so
 does the judge).
 
+## Round 15 (sprint 34): the gate behind the memory tools
+
+Round 14 found that on these questions the judge's choosing helps and the
+hops do not, at four times the cost. Sprint 34 gives the search a gate
+(`benchmarks/sag/README.md`): after each round the judge is asked whether
+the entries found are enough; if so no hop is made, and if the search
+ends without enough, the reply says so. Written before the first run.
+
+```bash
+python -m benchmarks.sessions.lme --search hops --search-gate --judge jev --judge-budget 0.08 \
+    --compare benchmarks/results/sessions-round14-hops/answers.jsonl \
+    --out benchmarks/results/sessions-round15-gate ...
+```
+
+Round 14's setting with the gate on, at the thresholds fitted on MuSiQue
+(stop 0.7, mark 0.2), not refitted. The same sixty questions.
+
+| # | Criterion | Passes if |
+|---|---|---|
+| G1 | The gate keeps what the hops gave | judged accuracy at least 80.0% (round 14 with every hop: 85.0%) |
+| G2 | It costs less | judge cost a question below round 14's $0.0099 |
+
+Reported without a threshold: the six abstention questions (wrong in
+every run so far), and how many answerable questions turned to "I do not
+know"; how often the search stopped early and how often it marked its
+result.
+
+Expected beforehand. G2 should pass easily if the judge finds most first
+rounds enough. G1 should pass. On the abstention questions we hope for
+some right answers, since a reply that says "this may not be everything"
+is the cue the agent has lacked; but the mark was fitted on another
+corpus, where it fires on a third of the questions, and here it may fire
+on questions that count over many sessions and push the agent to say it
+does not know when it does. We do not know which effect is larger.
+
+### Round 15 results
+
+One run (`sessions-round15-gate`), nothing changed afterwards.
+
+| Search | Judged right | knowledge-update | multi-session | Judge cost a question |
+|---|---|---|---|---|
+| hops, every hop (round 14) | 85.0% | 26 of 27 | 25 of 27 | $0.0099 |
+| hops with the gate | 80.0% | 26 of 27 | 22 of 27 | $0.0099 |
+
+- **G1: pass, on the threshold exactly.** 80.0% against 85.0%: −5.0
+  points (95% interval −11.7 to 0.0). Three multi-session questions were
+  right before and are wrong now; none the other way.
+- **G2: fail.** $0.596 for the sixty against $0.592: no saving.
+
+Of 290 searches, 11 stopped early and 53 ended marked as lacking. The
+judge almost never finds a round of transcript entries "enough" at the
+threshold fitted on MuSiQue, so nearly every hop is still made, and the
+asking is paid on top.
+
+**What we expected and what happened.** We expected G2 to pass easily
+"if the judge finds most first rounds enough"; it finds 4% enough. We did
+not know which way the mark would push the agent. The six abstention
+questions are unchanged: the agent already declined on all six in round
+14, in its own words, and they are scored wrong for another reason (the
+scorer does not read its wording as declining; "reading abstentions
+fairly" in the report counts them). So the mark had nothing to add there.
+None of the three questions lost was answered "I do not know": each gave
+a definite answer that was wrong. With one run each
+we cannot tell that from the variation between runs.
+
+The gate is therefore left off for memory, and is an option
+(`--search-gate`). What round 14 found stands: for conversations, the
+judge with no hops (`--search-hops 0`) gives 83.3% at a quarter of the
+cost. Not done: fitting thresholds on conversations (sixty questions are
+too few to fit and to test), and finding out why the judge so rarely
+finds transcript entries enough; the searches an agent makes are often
+keywords and not questions, which may be part of it.
+
 ## Limits
 
 The second runs of both rounds were made on the scenarios the fixes were
