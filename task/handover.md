@@ -1,13 +1,14 @@
 # Handover
 
-Written 2026-11-20 and updated on 2026-11-21 after sprint 22. Sprints 1 to
-22 are on `dev`, including the full run of round 11 made on the Mac
-(commit `31f7914`).
+Written 2026-11-20; updated on 2026-12-30 after sprint 35 and release
+1.4.0. Sprints 1 to 35 are on `main`, tagged `v1.4.0`. The next thing to
+do is the Mac test below ("Tasks for the Mac, after 1.4.0").
 
 Where to read more: `docs/ROADMAP.md` (what each sprint did, in detail),
 `CodeReview/CR-20261114.md` (findings 1 to 111, each marked fixed or open),
 `benchmarks/sessions/README.md` (the memory-in-use evaluation, rounds 1 to
-13), `docs/mcp.md` (the agent memory and its tools),
+15), `benchmarks/sag/README.md` (the multi-hop search, sprints 31 to
+35), `docs/mcp.md` (the agent memory and its tools),
 `docs/deletion-design.md`.
 
 ## Sprints
@@ -61,6 +62,164 @@ Candidates ahead of 21, by size of the known gap: give `memory_read` the
 harness's read path (finding 98); record a plain client's sessions
 (finding 97); matching by meaning (finding 103).
 
+## Sprints 31 to 35: where it stands
+
+**What was built.** A search that goes on from what it finds, after SAG2
+(arXiv:2610.22588), as the crate `memst-sag`: a lexical index built with
+no model, a judge that says which passages are needed, and hops along the
+rare words and names of those passages.
+
+- `memst corpus index <folder> --out <file>` and
+  `memst corpus search <file> "<question>" [--judge ...] [--gate] [--follow] [--trace]`.
+- `memst mcp --owner <name> --search hops --judge jev|chat-number|chat-order serve`,
+  with `--search-hops 0|1|2`, `--search-gate`, `--search-follow`. Off by
+  default: the judge is sent the entries it is asked about.
+- The judge's key is `MEMST_JUDGE_KEY` in the environment; its address and
+  model are `--judge-url` and `--judge-model`; `MEMST_JUDGE_BUDGET` is a
+  limit in dollars for one process.
+- Every answer of a judge can be journaled (`--journal` in the examples),
+  and a run replayed from the journal with no key.
+
+**What is verified** (on Linux x86-64, in a cloud container).
+
+- Against SAG2's own code with a stand-in judge: the same word lists,
+  first pools, terms and final ten for all 3,000 questions of MuSiQue,
+  2WikiMultiHopQA and HotpotQA.
+- With Jev 1.13: recall@10 86.27 on MuSiQue (paper 86.62) and 97.67 on
+  2Wiki (97.42), 1,000 questions each.
+- In memory, sixty LongMemEval-S questions: 85.0% with hops, 83.3% with
+  the judge and no hops, against 71.7% by keyword and 83.3% with
+  embeddings.
+- The gate and the judge-chosen terms, each on questions they were not
+  fitted on (`benchmarks/results/sag/sprint34`, `sprint35`).
+
+**What is not.**
+
+- Nothing was built or run on macOS. The crate brings new dependencies
+  (`jieba-rs`, `fancy-regex`, `feruca`, and `include-flate-compress`
+  pinned at 0.3.1 so that `zstd-sys` stays at 2.0.16).
+- No judge that runs on the user's machine. Every figure with a judge
+  uses a hosted model. This is the gap the Mac can close.
+- One run each in memory; the agent and the judge both vary between runs.
+- `--search-follow` and a chat model as judge were not measured in memory.
+- The hops were not combined with embeddings for the first search.
+- The `v1.3.0` release is still the faulty first build; `v1.4.0`
+  supersedes it.
+
+## Tasks for the Mac, after 1.4.0
+
+In order. Tasks 0 to 2 need no key and cost nothing. Keys are only ever
+in the environment, never in a file of the repository.
+
+- [ ] **0. Build and test.**
+  ```bash
+  git checkout main && git pull
+  cargo build --release -p memst-cli
+  cargo test --workspace
+  (cd integrations/pi && npm ci && MEMST_BIN=$PWD/../../target/release/memst npm test)
+  ./target/release/memst --version      # memst 1.4.0
+  ```
+  Here: 579 Rust tests (without the Python bindings) and 6 Pi tests. The
+  ones most likely to differ on a Mac are `memst-sag`'s
+  (`cargo test -p memst-sag`): `tests/reference.rs` compares the
+  tokenizer, the chunker and 44 searches with a fixture made by SAG2's
+  code, so a difference in a dependency shows there. If anything fails,
+  stop and fix that first.
+
+- [ ] **1. The same answers from the same journal.** This checks that the
+  search is the same program on the Mac, with no model in the way.
+  ```bash
+  # The data: six files from the dataset osunlp/HippoRAG_2 on Hugging Face,
+  # revision 5ec05b38deecc3318bb432c69865959c56058990:
+  # {musique,2wikimultihopqa,hotpotqa}.json and the three *_corpus.json
+  mkdir -p third/sag && cd third/sag && for f in musique 2wikimultihopqa hotpotqa; do for g in "" _corpus; do \
+    curl -sSLO https://huggingface.co/datasets/osunlp/HippoRAG_2/resolve/5ec05b38deecc3318bb432c69865959c56058990/$f$g.json; done; done; cd ../..
+  mkdir -p third/sag-journal && tar -xJf benchmarks/results/sag/journal-jev.tar.xz -C third/sag-journal
+  cargo build --release -p memst-sag --example bench
+  ./target/release/examples/bench third/sag musique jev /tmp/musique.jsonl \
+      --journal third/sag-journal/journal --offline --workers 8
+  ```
+  The last line printed must show `"requests":0` and `"failed":[]`.
+  Then compare with what is committed; the two numbers should be 86.27
+  and 86.27:
+  ```bash
+  python3 -c "
+  import json,sys
+  for p in sys.argv[1:]:
+      r=[json.loads(l) for l in open(p)]; print(p, len(r), round(100*sum(x['metrics']['Recall@10'] for x in r)/len(r),2))
+  " /tmp/musique.jsonl benchmarks/results/sag/sprint32/musique-jev.jsonl
+  ```
+  A request that is not in the journal (an error naming a hash) means the
+  Mac built a different request: say which question, and stop.
+
+- [ ] **2. A folder of your own.** No judge, nothing leaves the machine:
+  ```bash
+  ./target/release/memst corpus index docs --out /tmp/docs.sag
+  ./target/release/memst corpus search /tmp/docs.sag "which sprint added the dsh plugin?" --trace
+  ```
+
+- [ ] **3. A judge on the Mac.** The open question of the whole feature:
+  does it work without a hosted judge? Any server that speaks the chat
+  completions interface will do (Ollama, LM Studio, llama.cpp, MLX); name
+  its address and model. The first hundred MuSiQue questions, as in
+  sprint 32:
+  ```bash
+  ./target/release/examples/bench third/sag musique chat-number /tmp/musique-local.jsonl \
+      --limit 100 --workers 2 --journal /tmp/journal-local \
+      --url http://localhost:11434/v1/chat/completions --model <model>
+  ```
+  To compare on the same hundred questions: Jev 87.17, `deepseek-flash`
+  by number 86.33 and by order 83.00, BM25 alone about 54. Write down the
+  model, the recall@10 from the script of task 1, and the minutes it
+  took. A question makes about fourteen requests of twenty-five passages
+  each, so a small model on a laptop may take hours; start with
+  `--limit 10`. A reply that cannot be read does not stop the run: its
+  passages count as not needed. So a model that does not keep to the
+  format shows as a recall near BM25's 54; if the number is low, open a
+  file under `/tmp/journal-local` and look at what the model wrote.
+
+- [ ] **4. Memory with that judge** (only if task 3 gave a usable judge).
+  Round 14's sixty questions with a local judge and no hops, the setting
+  that was best for its cost. It needs
+  `third/longmemeval/longmemeval_s_cleaned.json` and the agent's model
+  key (`MEMST_LLM_API_KEY`), as in the tasks further down.
+  ```bash
+  MEMST_JUDGE_URL=http://localhost:11434/v1/chat/completions MEMST_JUDGE_MODEL=<model> \
+  python -m benchmarks.sessions.lme --data third/longmemeval/longmemeval_s_cleaned.json \
+      --memst target/release/memst --model deepseek-flash --workers 2 \
+      --search hops --search-hops 0 --judge chat-number \
+      --compare benchmarks/results/sessions-round14-judge-only/answers.jsonl \
+      --out benchmarks/results/sessions-round16-local-judge
+  ```
+  Before running it, add a "Round 16" to `benchmarks/sessions/README.md`
+  with the criterion and what you expect, as every round has. A fair
+  criterion: not below keyword search's 71.7%. To compare: 83.3% with Jev
+  and no hops, 83.3% with embeddings.
+
+- [ ] **5. Round 14 again** (optional; needs an OpenRouter key as
+  `MEMST_JUDGE_KEY`, about sixty cents). One run each is all there is, and
+  the difference between hops (85.0%) and no hops (83.3%) is one
+  question. A second run of each says how much of that is chance:
+  ```bash
+  python -m benchmarks.sessions.lme --data third/longmemeval/longmemeval_s_cleaned.json \
+      --memst target/release/memst --model deepseek-flash --workers 6 \
+      --search hops --judge jev --judge-budget 0.08 \
+      --compare benchmarks/results/sessions-round14-hops/answers.jsonl \
+      --out benchmarks/results/sessions-round14-hops-again
+  ```
+
+- [ ] **6. Push the results** to a branch and open a pull request to
+  `dev`, saying which tasks were run and on what machine and model.
+
+- [ ] **7. The old release.** Delete the `v1.3.0` release and tag on
+  GitHub, or add a line to it that 1.4.0 supersedes it.
+
+What to expect to go wrong: the first build compiles `jieba-rs` with its
+dictionary and takes a few minutes; the request asks a chat model for a JSON object with
+`response_format`, which some local servers refuse (the run then fails
+at once with the server's message); a run that is interrupted keeps its finished rows and
+its journal, and the same command continues it.
+
 ## Sprint 22: where it stands
 
 **What was built.** With an embedder, memory search ranks by keyword and
@@ -100,7 +259,7 @@ model: a 551-turn history embedded in 332 s on four CPU cores, a read in
 - Matching by meaning for stale notes and for forgetting was built on the
   embedder in sprint 23 (round 12: 27 of 30 against 0 of 30).
 
-## Tasks for the Mac
+## Tasks for the Mac (sprint 22; done or superseded)
 
 In order. Each is one command; all need the model key in the environment
 (`MEMST_LLM_API_KEY`) and `third/longmemeval/longmemeval_s_cleaned.json`
@@ -252,7 +411,7 @@ Still optional: regrade the full LoCoMo run with the stricter judge
 
 ```bash
 # Tests
-cargo test --workspace                     # 515 pass; needs Python <= 3.13 for memst-lib
+cargo test --workspace                     # 579 pass without the Python bindings; needs Python <= 3.13 for memst-lib
 (cd integrations/pi && npm ci && npm test) # 6 pass; needs MEMST_BIN or a built target/debug/memst
 
 # Memory for an agent
