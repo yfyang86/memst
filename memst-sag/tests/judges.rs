@@ -1,0 +1,151 @@
+//! The model-backed judges against a small server on this machine: what they send, how they read
+//! the answer, and that the journal answers a second time without the network.
+#![cfg(feature = "judges")]
+
+use memst_sag::judge::{Chat, Decision, Form, Service};
+use memst_sag::{Builder, Config, Evidence, Index, Judge, Passage};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
+/// Serve `answer(request body)` to every POST, and keep the bodies.
+fn serve(answer: impl Fn(&Value) -> (u16, Value) + Send + 'static) -> (String, Arc<Mutex<Vec<Value>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let kept = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            let (status, reply) = answer(&request);
+            kept.lock().unwrap().push(request);
+            let text = reply.to_string();
+            write!(stream, "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}", text.len()).unwrap();
+        }
+    });
+    (url, seen)
+}
+
+fn world() -> Index {
+    let mut builder = Builder::default();
+    builder.add("The Long Road", "The Long Road is a 1999 film directed by Maria Keller.", None, "film");
+    builder.add("Maria Keller", "Maria Keller is a director. She was born in Brixen.", None, "person");
+    builder.add("Brixen", "Brixen is a town in South Tyrol with a cathedral.", None, "town");
+    for i in 0..6 {
+        builder.add(&format!("Road {i}"), &format!("Road number {i} is a long road. A film was shot near it."), None, "noise");
+    }
+    builder.finish()
+}
+
+/// A decision service that finds passages about Keller needed.
+fn decisions(request: &Value) -> (u16, Value) {
+    let answers: serde_json::Map<String, Value> = request["questions"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(key, q)| (key.clone(), json!({"type": "noul", "noul": if q["instructions"]["candidate_passage"].as_str().unwrap().contains("Keller") { 0.9 } else { 0.05 }})))
+        .collect();
+    (200, json!({"model": "stub", "answers": answers, "usage": {"input_tokens": 100, "output_tokens": 10, "cost": 0.25}}))
+}
+
+#[test]
+fn a_decision_model_is_asked_as_sag2_asks_it_and_its_answers_are_kept() {
+    let (url, seen) = serve(decisions);
+    let dir = tempfile::tempdir().unwrap();
+    let index = world();
+    let question = "Where was the director of the film The Long Road born?";
+    let small = Config { pool: 2, ..Config::default() };
+    let service = Service::new(Some(dir.path().to_path_buf())).unwrap();
+    let mut judge = Decision::new(service.clone(), &url, "some/model", "placeholder");
+    let found = index.search(question, &mut judge, &small).unwrap();
+    let top: Vec<&str> = found.passages.iter().take(2).map(|p| index.passage(p.id).source.as_str()).collect();
+    assert!(top.contains(&"film") && top.contains(&"person"), "{top:?}");
+
+    let requests = seen.lock().unwrap().clone();
+    let first = &requests[0];
+    assert_eq!(first["model"], "some/model");
+    let state: Value = serde_json::from_str(first["state"].as_str().unwrap()).unwrap();
+    assert_eq!(state, json!({"original_question": question, "previously_retrieved_evidence": []}));
+    let (key, one) = first["questions"].as_object().unwrap().iter().next().unwrap();
+    assert!(key.starts_with("candidate_"));
+    assert_eq!(one["type"], "noul");
+    assert!(one["instructions"]["question"].as_str().unwrap().starts_with("Is this candidate itself necessary evidence"));
+    assert!(one["instructions"]["candidate_title"].is_string() && one["criteria"]["true"].is_string() && one["criteria"]["false"].is_string());
+    // A later round shows what was accepted before.
+    let later: Value = serde_json::from_str(requests[1]["state"].as_str().unwrap()).unwrap();
+    assert!(later["previously_retrieved_evidence"].as_array().unwrap().iter().any(|e| e["title"] == "Maria Keller"));
+
+    let usage = service.usage();
+    assert_eq!((usage.requests, usage.replayed), (requests.len(), 0));
+    assert_eq!(usage.cost, 0.25 * requests.len() as f64);
+
+    // The same search again, with the network forbidden: the journal answers.
+    let offline = Service::new(Some(dir.path().to_path_buf())).unwrap().offline();
+    let mut again = Decision::new(offline.clone(), &url, "some/model", "placeholder");
+    let replay = index.search(question, &mut again, &small).unwrap();
+    assert_eq!(replay.passages, found.passages);
+    assert_eq!((offline.usage().requests, offline.usage().replayed), (0, requests.len()));
+    assert_eq!(seen.lock().unwrap().len(), requests.len());
+    // A request the journal does not hold is refused offline.
+    assert!(index.search("Who directed the film?", &mut again, &Config::default()).is_err());
+}
+
+#[test]
+fn a_budget_stops_new_requests_and_a_refusal_is_not_retried() {
+    let (url, seen) = serve(decisions);
+    let index = world();
+    let service = Service::new(None).unwrap().with_budget(0.2);
+    let mut judge = Decision::new(service.clone(), &url, "m", "k");
+    // The first request costs 0.25 and is over the budget; the second round is refused.
+    assert!(index.search("Where was the director of the film The Long Road born?", &mut judge, &Config { pool: 2, ..Config::default() }).is_err());
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert!(service.spent());
+
+    let (refusing, asked) = serve(|_| (402, json!({"error": {"message": "no credit"}})));
+    let mut broke = Decision::new(Service::new(None).unwrap(), &refusing, "m", "k");
+    let error = index.search("long road film", &mut broke, &Config::default()).unwrap_err().to_string();
+    assert!(error.contains("402"), "{error}");
+    assert_eq!(asked.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_chat_model_can_be_asked_for_numbers_or_for_an_order() {
+    let index = world();
+    let passages: Vec<&Passage> = index.passages().iter().take(4).collect();
+    let evidence: Vec<Evidence> = Vec::new();
+
+    let (url, seen) = serve(|request| {
+        let user = request["messages"][1]["content"].as_str().unwrap();
+        let list: Value = serde_json::from_str(user.split("candidates: ").nth(1).unwrap()).unwrap();
+        let scores: serde_json::Map<String, Value> = list.as_array().unwrap().iter().map(|c| (c["id"].to_string(), json!(if c["title"] == "Maria Keller" { 0.8 } else { 7.0 }))).skip(1).collect();
+        (200, json!({"choices": [{"message": {"content": format!("```json\n{}\n```", json!({"scores": scores}))}}], "usage": {"prompt_tokens": 50, "completion_tokens": 5}}))
+    });
+    let service = Service::new(None).unwrap();
+    let mut numbers = Chat::new(service.clone(), &url, "chat", "k", Form::Number);
+    numbers.per_request = 2;
+    // Two requests of two passages; in each the first passage is left out (0), a wild number is cut to 1.
+    assert_eq!(numbers.score("q", &passages, &evidence).unwrap(), [0.0, 0.8, 0.0, 1.0]);
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    assert!(seen.lock().unwrap()[0]["messages"][0]["content"].as_str().unwrap().contains("necessary evidence"));
+    assert_eq!(service.usage().input_tokens, 100);
+
+    let (url, _) = serve(|_| (200, json!({"choices": [{"message": {"content": "{\"needed\": [2, \"1\", 2, 99]}"}}]})));
+    let mut order = Chat::new(Service::new(None).unwrap(), &url, "chat", "k", Form::Order);
+    let scores = order.score("q", &passages, &evidence).unwrap();
+    assert!(scores[1] == 1.0 && scores[0] < 1.0 && scores[0] >= 0.5 && scores[2] == 0.0 && scores[3] == 0.0, "{scores:?}");
+}

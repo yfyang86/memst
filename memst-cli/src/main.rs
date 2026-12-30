@@ -11,6 +11,8 @@ use serde_json::json;
 use std::path::PathBuf;
 use uuid::Uuid;
 
+mod corpus;
+
 #[derive(Parser, Debug)]
 #[command(name = "memst")]
 #[command(author = "MemSt Team")]
@@ -115,6 +117,12 @@ enum Command {
         command: GraphCommand,
     },
 
+    #[command(about = "Index a folder of documents and search it in several hops")]
+    Corpus {
+        #[command(subcommand)]
+        command: corpus::CorpusCommand,
+    },
+
     #[command(about = "Serve one owner's memory to MCP clients, and review what they wrote")]
     Mcp {
         /// Whose memory. Required: a server is always bound to one owner,
@@ -128,6 +136,33 @@ enum Command {
         /// and removed when their text is forgotten.
         #[arg(long = "embedder", global = true, env = "MEMST_EMBEDDER", default_value = "none")]
         memory_embedder: String,
+
+        /// How memory is searched: `plain` (by word, and by meaning with an
+        /// embedder) or `hops` (by word, then a judge says which entries are
+        /// needed and their rare words and names are searched in turn; up to
+        /// two hops). `hops` needs `--judge`, and the judge is sent the
+        /// entries it is shown.
+        #[arg(long = "search", global = true, env = "MEMST_SEARCH", default_value = "plain")]
+        memory_search: String,
+
+        /// With `--search hops`: how many hops after the first search, 0 to 2.
+        /// At 0 the judge only chooses among what the words found.
+        #[arg(long = "search-hops", global = true, env = "MEMST_SEARCH_HOPS", default_value_t = 2)]
+        search_hops: usize,
+
+        /// With `--search hops`: after each round, ask the judge whether what
+        /// was found is enough. If so no further hop is made; if the search
+        /// ends without enough, the reply says that it may not be everything.
+        #[arg(long = "search-gate", global = true, env = "MEMST_SEARCH_GATE")]
+        search_gate: bool,
+
+        /// With `--search hops`: let the judge choose which terms a hop
+        /// searches, from the sixty weightiest, and not the first twenty.
+        #[arg(long = "search-follow", global = true, env = "MEMST_SEARCH_FOLLOW")]
+        search_follow: bool,
+
+        #[command(flatten)]
+        judge: corpus::JudgeOptions,
 
         #[command(subcommand)]
         command: McpCommand,
@@ -1189,7 +1224,17 @@ fn main() -> Result<()> {
             println!("  Long-term: {}", long_term);
         }
 
-        Command::Mcp { owner, memory_embedder, command } => {
+        Command::Corpus { command } => corpus::run(command)?,
+
+        Command::Mcp { owner, memory_embedder, memory_search, search_hops, search_gate, search_follow, judge, command } => {
+            let hops = match memory_search.as_str() {
+                "plain" => None,
+                "hops" => match corpus::select_judge_and_cost(judge)? {
+                    Some((make, spent)) => Some(memst_mcp::service::Hops { judge: make, config: memst_sag::Config { hops: (*search_hops).min(2), gate: search_gate.then(memst_sag::Gate::default), chosen_from: search_follow.then_some(60), ..memst_sag::Config::default() }, floor: 0.1, spent: Some(spent) }),
+                    None => anyhow::bail!("--search hops needs a judge: --judge jev, chat-number or chat-order"),
+                },
+                other => anyhow::bail!("unknown search '{other}' (expected plain or hops)"),
+            };
             use memst_mcp::service::MemoryService;
             use memst_mcp::{McpAdapter, McpServer, Scope, Screening, WritePolicy};
             use memst_repo::versioned_dir::{Change, Past};
@@ -1200,6 +1245,10 @@ fn main() -> Result<()> {
             let open = |read_only: bool, policy: WritePolicy| -> Result<MemoryService> {
                 let scope = Scope::new(owner, read_only).map_err(anyhow::Error::msg)?;
                 let service = MemoryService::open(&args.store, scope, policy).map_err(|e| anyhow::anyhow!("{e}"))?;
+                let service = match &hops {
+                    Some(hops) => service.with_hops(hops.clone()),
+                    None => service,
+                };
                 Ok(match memory_embedder.as_str() {
                     "none" => service,
                     // The model is loaded when it is first needed, not when

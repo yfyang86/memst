@@ -1,0 +1,148 @@
+{
+  "settings": {
+    "questions": 60,
+    "per_type": 30,
+    "types": [
+      "knowledge-update",
+      "multi-session"
+    ],
+    "model": "deepseek-flash",
+    "judge": "deepseek-flash"
+  },
+  "table": {
+    "agent with memory tools": {
+      "n": 60,
+      "judged": 80.0,
+      "by_category": {
+        "abstention": 0.0,
+        "knowledge-update": 96.3,
+        "multi-session": 81.5
+      },
+      "prompt_tokens": 7322
+    },
+    "raw-bm25": {
+      "n": 60,
+      "judged": 63.3,
+      "by_category": {
+        "abstention": 83.3,
+        "knowledge-update": 85.2,
+        "multi-session": 37.0
+      },
+      "prompt_tokens": 4985
+    },
+    "raw-dense": {
+      "n": 60,
+      "judged": 68.3,
+      "by_category": {
+        "abstention": 100.0,
+        "knowledge-update": 85.2,
+        "multi-session": 44.4
+      },
+      "prompt_tokens": 4413
+    },
+    "dense-wide-reason": {
+      "n": 60,
+      "judged": 91.7,
+      "by_category": {
+        "abstention": 100.0,
+        "knowledge-update": 96.3,
+        "multi-session": 85.2
+      },
+      "prompt_tokens": 8640
+    },
+    "rerank-reason": {
+      "n": 60,
+      "judged": 91.7,
+      "by_category": {
+        "abstention": 100.0,
+        "knowledge-update": 88.9,
+        "multi-session": 92.6
+      },
+      "prompt_tokens": 4952
+    }
+  },
+  "agent_minus": {
+    "raw-bm25": {
+      "difference": 16.7,
+      "low": 1.7,
+      "high": 31.7,
+      "n": 60
+    },
+    "raw-dense": {
+      "difference": 11.7,
+      "low": -1.7,
+      "high": 26.7,
+      "n": 60
+    },
+    "dense-wide-reason": {
+      "difference": -11.7,
+      "low": -23.3,
+      "high": -1.7,
+      "n": 60
+    },
+    "rerank-reason": {
+      "difference": -11.7,
+      "low": -23.3,
+      "high": -1.7,
+      "n": 60
+    }
+  },
+  "agent_reading_abstentions_fairly": 90.0,
+  "criterion": {
+    "name": "L1",
+    "passed": true,
+    "detail": "agent minus raw-dense: 11.7 points"
+  },
+  "agent": {
+    "tool_calls_mean": 2.6,
+    "model_calls_mean": 2.88,
+    "seconds_mean": 6.0,
+    "errors": 0,
+    "no_answer": 0
+  },
+  "against_compared_run": {
+    "n": 60,
+    "this": 80.0,
+    "other": 85.0,
+    "difference": -5.0,
+    "low": -11.7,
+    "high": 0.0,
+    "this_fair": 90.0,
+    "other_fair": 95.0,
+    "this_prompt_tokens": 7322,
+    "by_category": {
+      "abstention": [
+        0.0,
+        0.0,
+        6
+      ],
+      "knowledge-update": [
+        26.0,
+        26.0,
+        27
+      ],
+      "multi-session": [
+        22.0,
+        25.0,
+        27
+      ]
+    },
+    "other_prompt_tokens": 7204
+  },
+  "hops": {
+    "judge": "jev",
+    "hops": 2,
+    "budget_per_question": 0.08,
+    "cost_total": 0.5962,
+    "cost_mean": 0.0099,
+    "searches_mean": 4.83,
+    "judgments_mean": 482.8,
+    "gate": true,
+    "stopped_early": 11,
+    "marked_lacking": 53,
+    "searches": 290,
+    "fell_back": 0,
+    "questions_with_a_fallback": 0,
+    "seconds_mean": 6.0
+  }
+}

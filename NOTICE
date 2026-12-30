@@ -9,3 +9,14 @@ replacing finished stretches with summaries that point back to their
 originals, and putting large tool output aside. See memst-mcp/src/context.rs
 and "Penro Loop: The Endless Ascent Inside a Finite Context Window",
 arXiv:2612.27532. No source file of Penro Loop is copied here.
+
+This product includes a reimplementation of SAG2
+(https://github.com/Zleap-AI/SAG-Benchmark, directory sag2/), Copyright
+2026 Zleap Team, licensed under the MIT License: multi-hop retrieval by
+BM25 pools, a judge that scores each passage as evidence, and search terms
+taken from the passages the judge accepted. See memst-sag and "SAG2:
+Embedding-Free Multi-Hop Retrieval with BM25 and Decision Models",
+arXiv:2610.22588. The tokenizing rules, the chunking rules, the list of
+function words, the scoring formulas and the constants follow that code;
+memst-sag/tests/fixture/reference.json was produced by running it. The
+BM25 formula is the one of SQLite FTS5 (public domain).

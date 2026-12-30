@@ -1,0 +1,109 @@
+{
+  "settings": {
+    "questions": 4,
+    "per_type": 2,
+    "types": [
+      "knowledge-update",
+      "multi-session"
+    ],
+    "model": "deepseek-flash",
+    "judge": "deepseek-flash"
+  },
+  "table": {
+    "agent with memory tools": {
+      "n": 4,
+      "judged": 75.0,
+      "by_category": {
+        "knowledge-update": 100.0,
+        "multi-session": 50.0
+      },
+      "prompt_tokens": 5856
+    },
+    "raw-bm25": {
+      "n": 4,
+      "judged": 75.0,
+      "by_category": {
+        "knowledge-update": 100.0,
+        "multi-session": 50.0
+      },
+      "prompt_tokens": 4840
+    },
+    "raw-dense": {
+      "n": 4,
+      "judged": 75.0,
+      "by_category": {
+        "knowledge-update": 100.0,
+        "multi-session": 50.0
+      },
+      "prompt_tokens": 5162
+    },
+    "dense-wide-reason": {
+      "n": 4,
+      "judged": 75.0,
+      "by_category": {
+        "knowledge-update": 100.0,
+        "multi-session": 50.0
+      },
+      "prompt_tokens": 8422
+    },
+    "rerank-reason": {
+      "n": 4,
+      "judged": 75.0,
+      "by_category": {
+        "knowledge-update": 100.0,
+        "multi-session": 50.0
+      },
+      "prompt_tokens": 5285
+    }
+  },
+  "agent_minus": {
+    "raw-bm25": {
+      "difference": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "n": 4
+    },
+    "raw-dense": {
+      "difference": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "n": 4
+    },
+    "dense-wide-reason": {
+      "difference": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "n": 4
+    },
+    "rerank-reason": {
+      "difference": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "n": 4
+    }
+  },
+  "agent_reading_abstentions_fairly": 75.0,
+  "criterion": {
+    "name": "L1",
+    "passed": true,
+    "detail": "agent minus raw-dense: 0.0 points"
+  },
+  "agent": {
+    "tool_calls_mean": 2.5,
+    "model_calls_mean": 2.5,
+    "seconds_mean": 5.1,
+    "errors": 0,
+    "no_answer": 0
+  },
+  "hops": {
+    "judge": "jev",
+    "budget_per_question": 0.08,
+    "cost_total": 0.0424,
+    "cost_mean": 0.0106,
+    "searches_mean": 4.5,
+    "judgments_mean": 558.5,
+    "fell_back": 0,
+    "questions_with_a_fallback": 0,
+    "seconds_mean": 5.1
+  }
+}

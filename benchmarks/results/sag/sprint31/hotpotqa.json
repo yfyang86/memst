@@ -1,0 +1,54 @@
+{
+  "dataset": "hotpotqa",
+  "documents": 9811,
+  "examples of differences": [],
+  "hop 0": {
+    "largest relative score difference": 5.894963781106044e-16,
+    "recall@10 ours": 87.0,
+    "recall@10 reference": 87.0,
+    "same list, same order %": 100.0,
+    "same set %": 100.0
+  },
+  "index": {
+    "build seconds": 1.03,
+    "same passages as the reference": true
+  },
+  "loop with the stand-in judge": {
+    "ms per question": 7.59,
+    "recall@10 ours": 99.05,
+    "recall@10 reference": 99.05,
+    "same ten %": 100.0,
+    "same ten in the same order %": 100.0
+  },
+  "passages": 9847,
+  "pools": {
+    "every pool the same %": 100.0
+  },
+  "questions": 1000,
+  "terms of hop 1": {
+    "questions with a hop 1": 1000,
+    "same list %": 100.0
+  },
+  "with a judge that knows the gold passages": {
+    "by hop 1 %": 99.1,
+    "by hop 2 %": 99.1,
+    "by number of gold passages": [
+      {
+        "by hop 1": 99.1,
+        "by hop 2": 99.1,
+        "gold passages": 2,
+        "in a pool by hop 0": 96.1,
+        "never": 0.9,
+        "questions": 1000
+      }
+    ],
+    "gold passages": 2000,
+    "in a pool by hop 0 %": 96.1,
+    "never %": 0.9,
+    "questions with every gold passage in a pool by hop 0 / 1 / 2 %": [
+      92.2,
+      98.2,
+      98.2
+    ]
+  }
+}

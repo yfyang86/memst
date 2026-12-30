@@ -634,6 +634,85 @@ has not been measured at all.
 command line report 1.3.0; the Pi package is 0.2.0 and the dsh plugin
 0.1.0. Release notes cover sprints 26 to 29.
 
+### Sprints 31 to 35: multi-hop search with a judge (after SAG2)
+
+The plan was agreed on 2026-12-29, from the design note "Decision-Gated
+Layered Retrieval-Augmented System Design" and SAG2 (arXiv:2610.22588,
+code in `Zleap-AI/SAG-Benchmark`). SAG2 becomes one search strategy:
+BM25 pools, a judge that scores each passage as evidence, and search
+terms taken from what the judge accepted. It is reimplemented in Rust
+(`memst-sag`), first faithfully, then with the note's corrections, each
+measured against the faithful port.
+
+**31. The engine without a model** *(done)*. Tokenizer, chunker, index
+with positions and three fields, BM25 as the reference scores it, search
+terms, pools, the loop and the final ordering, behind a `Judge` trait.
+Checked against SAG2's own code with a stand-in judge on MuSiQue,
+2WikiMultiHopQA and HotpotQA: all 3,000 questions give the same first
+pool, terms, later pools and final ten. With a judge that knows the gold
+passages, 8.57% of MuSiQue's gold passages never enter a pool (14.9% on
+four-fact questions). `benchmarks/results/sag/sprint31/REPORT.md`.
+
+**32. Judges and the published figures** *(done)*. `Decision` asks a
+decision model as SAG2 does (Jev through OpenRouter); `Chat` asks any
+chat model for a number per passage or for an order; a journal keeps
+every answer, so a run resumes and replays. With Jev: MuSiQue 86.27
+(paper 86.62; hop 0 and hop 1 at 67.62 and 83.05 against 67.93 and
+83.36), 2WikiMultiHopQA 97.67 (97.42). The requests are byte for byte
+the reference's; the hosted model varies between calls by about as much
+as the gap. `deepseek-flash` asked for numbers reached 86.33 where Jev
+reached 87.17 on the same 100 questions, at many times the tokens and
+the wait. Not done: a local reranker, open-weight decision models.
+`benchmarks/results/sag/sprint32/REPORT.md`.
+
+**33. Into MemSt** *(done)*. `memst mcp --search hops --judge <kind>`
+ranks memory with the hops: notes, pages and transcript entries are
+indexed in memory at each search, so forgetting and `memory_as_of` reach
+it and nothing is kept; a judge that fails or runs out of budget leaves
+plain search; the audit log has the counts of a search and not its terms.
+`memst corpus index|search` does the same for a folder of documents. Off
+by default, because the judge reads what it is asked about. On the sixty
+LongMemEval-S questions: 85.0% against 71.7% by keyword (+13.3, +5.0 to
++23.3) and 83.3% with embeddings, at a cent a question. A run added
+afterwards with the judge and no hops gave 83.3% at a quarter of the
+cost: on these questions the judge's choosing is what helps, not the
+hops. Departure from the plan: a document index is made anew from its
+folder (a second for ten thousand passages) and not edited in place.
+`benchmarks/sessions/README.md`, round 14.
+
+**34. Knowing when it failed** *(done)*. After each round the judge can
+be asked whether the ten best passages hold everything the question needs
+(`Judge::enough`). With a `Gate` the search stops when they do and marks
+its result `Lacking` when it ends without. Thresholds fixed on half of
+MuSiQue, tested once on the other half and on 2Wiki: recall@10 85.83
+against 86.08 and 97.28 against 97.67, with 89% and 67% of the judgments;
+a marked result is incomplete 1.8 and 4.6 times as often as any. All five
+criteria pass. Of the needed passages that are missed, 60% and 97% are
+missed because the terms from a found passage did not reach the next;
+3% and none are first-hop misses (`assess::failures`). The judge's
+scores order passages (AUC 0.97 and up) and are not probabilities. In
+memory the same gate did not help (80.0% against 85.0%, no saving), so
+it is an option and off. Departures from the plan: the cascade is "stop
+after the first round when it is enough", not a separate direct lookup;
+no judge of our own was calibrated; the mark was not used to escalate,
+there being nothing to escalate to.
+`benchmarks/results/sag/sprint34/REPORT.md`.
+
+**35. Better terms, and release 1.4.0** *(done)*. Why bridges break: for
+83 of 119 on the fitting half a linking term existed in a needed seed and
+was not among the twenty searched; a third hop is not what is missing.
+With `chosen_from` the judge says which of the sixty weightiest terms
+lead on. On unseen questions: recall@10 +1.46 on MuSiQue (−0.38 to
++3.42) and +1.12 on 2Wiki (+0.25 to +2.12), broken bridges 31 against 46
+and 8 against 16, for a third more money. All three criteria pass, the
+first on its threshold. Departures: no sweep of the sizes (two settings
+were bought), no check that a followed term names the same thing, no
+probe set. The workspace, the Python module and the command line report
+1.4.0. `benchmarks/results/sag/sprint35/REPORT.md`.
+
+Left out of these five: a term registry, learned-sparse and dense first
+pools, a distilled judge of our own, the extraction write path.
+
 ## Future work
 
 - **A second client.** Every result on memory in use comes from Pi with

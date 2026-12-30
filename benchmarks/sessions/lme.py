@@ -89,6 +89,26 @@ def ask(args, conversation, judge_client) -> dict:
             reply = mcp_agent.run(args.memst, str(store), "tester", prompt, args.model, args.api_url, TOOLS, json.loads(args.extra) if args.extra else None, max_steps=args.max_steps, timeout=args.timeout)
         except Exception as error:
             reply = {"answer": "", "prompt_tokens": 0, "model_calls": 0, "tools": [], "seconds": 0.0, "error": str(error)[:300]}
+        # What the server's audit log says of its searches in hops.
+        hops = {"searches": 0, "fell_back": 0, "judgments": 0, "cost": 0.0}
+        log = store / "mcp-audit.jsonl"
+        if args.search == "hops" and log.exists():
+            for line in log.read_text().splitlines():
+                entry = json.loads(line)
+                if entry.get("tool") != "search_hops":
+                    continue
+                note = entry.get("note") or ""
+                if entry.get("outcome") == "ok":
+                    hops["searches"] += 1
+                    hops["early"] = hops.get("early", 0) + ("found the passages enough" in note)
+                    hops["lacking"] = hops.get("lacking", 0) + ("verdict: lacking" in note)
+                    found = re.search(r"(\d+) judgments", note)
+                    hops["judgments"] += int(found.group(1)) if found else 0
+                    cost = re.search(r"cost so far \$([0-9.]+)", note)
+                    hops["cost"] = max(hops["cost"], float(cost.group(1)) if cost else 0.0)
+                else:
+                    hops["fell_back"] += 1
+                    hops.setdefault("why", note[:160])
         # The benchmark gives some answers as numbers, and a model may
         # return no text at all.
         prediction, gold = str(reply.get("answer") or ""), str(question.answer if question.answer is not None else "")
@@ -104,7 +124,7 @@ def ask(args, conversation, judge_client) -> dict:
         row = {
             "question_id": question.id, "category": question.category, "question": question.text, "gold": gold, "prediction": prediction,
             "f1": f1, "judged_correct": correct, "abstained": abstained,
-            "sessions": sessions, "turns": len(conversation.turns), "passes": passes, "pass_seconds": pass_seconds, "embed_seconds": embed_seconds, **({"built": built} if built else {}), **{k: v for k, v in reply.items() if k != "answer"},
+            "sessions": sessions, "turns": len(conversation.turns), "passes": passes, "pass_seconds": pass_seconds, "embed_seconds": embed_seconds, **({"hops": hops} if args.search == "hops" else {}), **({"built": built} if built else {}), **{k: v for k, v in reply.items() if k != "answer"},
         }
         print(f"  {question.id} {question.category:16} {'ok  ' if row['judged_correct'] else 'FAIL'} {prediction[:70]!r}", flush=True)
         return row
@@ -200,6 +220,11 @@ def main():
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--embedder", default="none", help="none, or the embedder the memory server searches by meaning with (local, http, auto)")
+    parser.add_argument("--search", default="plain", help="plain, or hops: the memory server searches in several hops with a judge")
+    parser.add_argument("--search-hops", default="2", help="with --search hops: hops after the first search, 0 to 2")
+    parser.add_argument("--search-gate", action="store_true", help="with --search hops: the judge says after each round whether what was found is enough")
+    parser.add_argument("--judge", default="jev", help="with --search hops: jev, chat-number or chat-order")
+    parser.add_argument("--judge-budget", default="0.15", help="with --search hops: dollars one question's server may spend on the judge")
     parser.add_argument("--with-pass", action="store_true", help="run the offline pass over the whole history before asking, so that memory holds notes and pages as well as transcripts")
     parser.add_argument("--pass-chars", type=int, default=120_000, help="transcript text read by one pass")
     parser.add_argument("--passes-max", type=int, default=12)
@@ -211,6 +236,15 @@ def main():
     args = parser.parse_args()
     args.memst = str(Path(args.memst).resolve())
     os.environ["MEMST_EMBEDDER"] = args.embedder
+    os.environ["MEMST_SEARCH"] = args.search
+    if args.search == "hops":
+        os.environ["MEMST_JUDGE"] = args.judge
+        os.environ["MEMST_SEARCH_HOPS"] = args.search_hops
+        if args.search_gate:
+            os.environ["MEMST_SEARCH_GATE"] = "true"
+        os.environ["MEMST_JUDGE_BUDGET"] = args.judge_budget
+        # The key is put in on the way out where a proxy holds it; otherwise it is the caller's to set.
+        os.environ.setdefault("MEMST_JUDGE_KEY", "proxy-injected")
     types = args.types.split(",")
     conversations = load_longmemeval(Path(args.data), per_type=args.per_type, types=types)
     out = Path(args.out)
@@ -238,6 +272,16 @@ def main():
         }
     if args.embedder != "none":
         summary["embedding"] = {"embedder": args.embedder, "seconds_mean": round(sum(r["embed_seconds"] for r in rows) / len(rows), 1)}
+    if args.search == "hops":
+        summary["hops"] = {
+            "judge": args.judge, "hops": int(args.search_hops), "budget_per_question": float(args.judge_budget),
+            "cost_total": round(sum(r["hops"]["cost"] for r in rows), 4), "cost_mean": round(sum(r["hops"]["cost"] for r in rows) / len(rows), 4),
+            "searches_mean": round(sum(r["hops"]["searches"] + r["hops"]["fell_back"] for r in rows) / len(rows), 2),
+            "judgments_mean": round(sum(r["hops"]["judgments"] for r in rows) / len(rows), 1),
+            "gate": bool(args.search_gate), "stopped_early": sum(r["hops"].get("early", 0) for r in rows), "marked_lacking": sum(r["hops"].get("lacking", 0) for r in rows), "searches": sum(r["hops"]["searches"] for r in rows),
+            "fell_back": sum(r["hops"]["fell_back"] for r in rows), "questions_with_a_fallback": sum(1 for r in rows if r["hops"]["fell_back"]),
+            "seconds_mean": round(sum(r.get("seconds", 0) for r in rows) / len(rows), 1),
+        }
     if args.with_pass:
         summary["pass"] = {"passes_mean": round(sum(r["passes"] for r in rows) / len(rows), 1), "seconds_mean": round(sum(r["pass_seconds"] for r in rows) / len(rows), 1), "notes_mean": round(sum(r.get("built", {}).get("notes", 0) for r in rows) / len(rows), 1), "pages_mean": round(sum(r.get("built", {}).get("pages", 0) for r in rows) / len(rows), 1)}
     (out / "summary.json").write_text(json.dumps({"settings": settings, **summary}, indent=2))
@@ -245,6 +289,11 @@ def main():
     if "pass" in summary:
         p = summary["pass"]
         report += f"\nBefore the question, the offline pass read the history in {p['passes_mean']} passes on average ({p['seconds_mean']} s) and left {p['notes_mean']} notes and {p['pages_mean']} pages.\n"
+    if "hops" in summary:
+        h = summary["hops"]
+        report += f"\nMemory was searched in hops with the judge `{h['judge']}`: {h['searches_mean']} searches and {h['judgments_mean']} judgments a question, ${h['cost_mean']} a question and ${h['cost_total']} in all (limit ${h['budget_per_question']} a question), {h['seconds_mean']} s a question. {h['fell_back']} searches in {h['questions_with_a_fallback']} questions fell back to plain search.\n"
+        if h["gate"]:
+            report += f"\nWith the gate: of {h['searches']} searches, {h['stopped_early']} stopped early and {h['marked_lacking']} ended marked as lacking.\n"
     if "embedding" in summary:
         report += f"\nBefore the question, every entry of the history was embedded with `{summary['embedding']['embedder']}`: {summary['embedding']['seconds_mean']} s a history on average.\n"
     if "against_compared_run" in summary:
