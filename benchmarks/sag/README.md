@@ -216,3 +216,92 @@ passages very well and are not probabilities: the same number means
 something else in another round and on another corpus. On conversations
 the gate fitted here does not help (`benchmarks/sessions/README.md`,
 round 15).
+
+## Sprint 35: the step from one passage to the next
+
+Sprint 34 found that most needed passages that are missed were never
+brought in, though a needed passage had been found and used as a seed.
+This sprint asks why, and tries one change. Looking and fitting are again
+on MuSiQue's even-numbered questions.
+
+### Why bridges break (fitting half, from the journal)
+
+`cargo run --release -p memst-sag --example bridges -- <data> musique <journal> --only even`
+
+119 such passages in 500 questions. For each: does any term that a needed
+seed could give occur in it, was that term among the twenty searched, and
+how high does the passage stand under it?
+
+| | passages |
+|---|---|
+| a linking term exists and was not among the twenty searched | 83 |
+| of those, the passage stands in the first five under that term | 37 |
+| a searched term occurs in it, and it did not come within the pool | 17 |
+| no term of a needed seed occurs in it | 19 |
+
+By titles: in 75 of the 119 no title links the passage to anything found,
+in either direction, so a rule about titles would not have helped; and in
+none does the title stand only in a passage of the last hop, so a third
+hop is not what is missing. The terms are: a seed gives hundreds of
+candidate terms and twenty are searched, chosen by rarity and by standing
+near the question's words, with nothing that knows what the question
+still needs.
+
+### The change
+
+`Config::chosen_from = Some(60)`: the sixty weightiest candidate terms of
+a hop are put to the judge, which says of each whether a passage about it
+is needed next (`Judge::follow`; our wording, `judge::FOLLOW`), and the
+twenty it rates highest are searched. The judge's answers are used as an
+order only.
+
+On the first 143 fitting questions (the run stopped at its spending
+limit of $0.60), against the journaled search on the same questions:
+recall@10 88.99 against 86.66, +2.33 (95% interval +0.06 to +4.84); all
+evidence in ten 74.8% against 68.5%; broken bridges 22 against 28. The
+other variant tried, forty terms by weight in place of twenty, gave +0.56
+(−1.56 to +2.67) on 150 and was dropped. Nothing else was tried. New
+requests are not replays, so part of any difference is the judge varying
+between calls (sprint 32: about half a point on a whole set).
+
+Not done from the plan: a sweep of pool, seeds, terms and hops. Each
+setting costs about $3 per thousand questions in new requests; the
+diagnosis above said where to look, and two settings were bought.
+
+### Criteria (written before anything was run on the test questions)
+
+MuSiQue, the first 200 odd-numbered questions; 2WikiMultiHopQA, the first
+200 questions. Each run once, each with a spending limit of $1.00.
+Compared with the journaled search of sprint 32 on the same questions.
+
+| # | Criterion | Passes if |
+|---|---|---|
+| B1 | Choosing terms finds more on MuSiQue | recall@10 at least 1.0 point above the journaled search |
+| B2 | It mends bridges | fewer needed passages classed "bridge broke" than in the journaled search, on MuSiQue |
+| B3 | It does no harm where little is missed | on 2Wiki, recall@10 at most 0.5 point below the journaled search |
+
+Reported without a threshold: all evidence in ten; the classes of
+failure; what share of the passages a hop brings in are needed (the yield
+of the pool); judgments and cost a question.
+
+Expected beforehand. The fitting figure was chosen from two, on 143
+questions, and its interval nearly touches zero: we expect about half of
+it to remain, between +1 and +2 points, so B1 is even odds. B2 should
+pass if B1 does. On 2Wiki 97.7% is already found and the 78 misses are
+nearly all broken bridges, so there is something to gain and little room
+to show it in 200 questions; B3 should pass.
+
+### Result
+
+All three criteria pass. `benchmarks/results/sag/sprint35/REPORT.md`.
+
+| | MuSiQue (200 unseen) | 2Wiki (200) |
+|---|---|---|
+| recall@10, terms chosen by the judge / by weight | 87.67 / 86.21 | 98.88 / 97.75 |
+| difference (95% interval) | +1.46 (−0.38 to +3.42) | +1.12 (+0.25 to +2.12) |
+| all evidence in ten | 69.5% / 66.0% | 96.0% / 93.0% |
+| needed passages classed "bridge broke" | 31 / 46 | 8 / 16 |
+
+B1 passes on its threshold with an interval that includes zero; on 2Wiki
+the gain is clearer than we expected. It costs 120 more short judgments
+a question and about a third more money.

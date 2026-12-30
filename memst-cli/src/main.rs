@@ -156,6 +156,11 @@ enum Command {
         #[arg(long = "search-gate", global = true, env = "MEMST_SEARCH_GATE")]
         search_gate: bool,
 
+        /// With `--search hops`: let the judge choose which terms a hop
+        /// searches, from the sixty weightiest, and not the first twenty.
+        #[arg(long = "search-follow", global = true, env = "MEMST_SEARCH_FOLLOW")]
+        search_follow: bool,
+
         #[command(flatten)]
         judge: corpus::JudgeOptions,
 
@@ -1221,11 +1226,11 @@ fn main() -> Result<()> {
 
         Command::Corpus { command } => corpus::run(command)?,
 
-        Command::Mcp { owner, memory_embedder, memory_search, search_hops, search_gate, judge, command } => {
+        Command::Mcp { owner, memory_embedder, memory_search, search_hops, search_gate, search_follow, judge, command } => {
             let hops = match memory_search.as_str() {
                 "plain" => None,
                 "hops" => match corpus::select_judge_and_cost(judge)? {
-                    Some((make, spent)) => Some(memst_mcp::service::Hops { judge: make, config: memst_sag::Config { hops: (*search_hops).min(2), gate: search_gate.then(memst_sag::Gate::default), ..memst_sag::Config::default() }, floor: 0.1, spent: Some(spent) }),
+                    Some((make, spent)) => Some(memst_mcp::service::Hops { judge: make, config: memst_sag::Config { hops: (*search_hops).min(2), gate: search_gate.then(memst_sag::Gate::default), chosen_from: search_follow.then_some(60), ..memst_sag::Config::default() }, floor: 0.1, spent: Some(spent) }),
                     None => anyhow::bail!("--search hops needs a judge: --judge jev, chat-number or chat-order"),
                 },
                 other => anyhow::bail!("unknown search '{other}' (expected plain or hops)"),

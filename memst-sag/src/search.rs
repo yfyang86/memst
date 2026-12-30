@@ -36,6 +36,11 @@ pub struct Config {
     pub last_new: usize,
     /// How many of the final passages are reordered against repetition.
     pub spread: usize,
+    /// Let the judge choose the terms of a hop: this many candidates are taken from the seeds
+    /// by weight, the judge says of each whether it leads on ([`Judge::follow`]), and the best
+    /// `terms` by its answer are searched. `None` is the search as published: the first
+    /// `terms` by weight.
+    pub chosen_from: Option<usize>,
     /// Ask the judge after each round whether what was found is enough, and act on it.
     /// `None` is the search as published: every hop is made and nothing is said of the result.
     pub gate: Option<Gate>,
@@ -81,7 +86,7 @@ pub enum Verdict {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { pool: 100, seeds: 10, hops: 2, terms: 20, kept_first: 5, last_new: 20, spread: 10, gate: None }
+        Config { pool: 100, seeds: 10, hops: 2, terms: 20, kept_first: 5, last_new: 20, spread: 10, chosen_from: None, gate: None }
     }
 }
 
@@ -99,6 +104,12 @@ pub struct Evidence<'a> {
 pub trait Judge {
     /// One score per candidate, in the candidates' order.
     fn score(&mut self, question: &str, candidates: &[&Passage], evidence: &[Evidence]) -> Result<Vec<f64>>;
+
+    /// For each search term taken from `evidence`: how likely a passage found by it is needed
+    /// next, 0 to 1. `None` from a judge that cannot say.
+    fn follow(&mut self, _question: &str, _terms: &[&str], _evidence: &[Evidence]) -> Result<Option<Vec<f64>>> {
+        Ok(None)
+    }
 
     /// How likely it is that `passages` together hold everything the question needs, 0 to 1;
     /// `None` from a judge that cannot say.
@@ -176,6 +187,8 @@ pub struct Trace {
     pub hops: Vec<HopTrace>,
     /// How many scores the judge gave.
     pub judgments: usize,
+    /// How many search terms the judge was asked about.
+    pub term_judgments: usize,
     /// Why the search ended before its last hop, if it did.
     pub ended: Option<&'static str>,
 }
@@ -362,7 +375,21 @@ impl Index {
                 hits.iter().enumerate().map(|(i, hit)| Scored { id: hit.id, score: 0.0, hop, term: None, bm25: hit.score, rank_in_pool: i }).collect()
             } else {
                 let seeds: Vec<(u32, f64)> = frontier.iter().map(|c| (c.id, c.score)).collect();
-                let terms = self.expansion_terms(question, &seeds, config.terms);
+                let mut terms = self.expansion_terms(question, &seeds, config.chosen_from.map_or(config.terms, |from| from.max(config.terms)));
+                if config.chosen_from.is_some() && terms.len() > config.terms {
+                    let shown: Vec<Evidence> = frontier.iter().map(|c| Evidence { passage: self.passage(c.id), earlier: None }).collect();
+                    let asked: Vec<&str> = terms.iter().map(|term| term.name.as_deref().unwrap_or(&term.term)).collect();
+                    if let Some(answers) = judge.follow(question, &asked, &shown)? {
+                        anyhow::ensure!(answers.len() == terms.len(), "the judge answered for {} of {} terms", answers.len(), terms.len());
+                        found.trace.term_judgments += answers.len();
+                        // By the judge's answer; the order by weight decides between equals.
+                        let mut order: Vec<usize> = (0..terms.len()).collect();
+                        order.sort_by(|a, b| answers[*b].total_cmp(&answers[*a]).then(a.cmp(b)));
+                        let mut slots: Vec<Option<Term>> = terms.into_iter().map(Some).collect();
+                        terms = order.into_iter().filter_map(|i| slots[i].take()).collect();
+                    }
+                    terms.truncate(config.terms);
+                }
                 if terms.is_empty() {
                     found.trace.ended = Some("the seeds gave no new search term");
                     break;
@@ -680,5 +707,50 @@ mod tests {
         let b = index.search(question, &mut plain, &Config { gate: Some(Gate::default()), ..Config::default() }).unwrap();
         assert_eq!(a.passages.iter().map(|p| p.id).collect::<Vec<_>>(), b.passages.iter().map(|p| p.id).collect::<Vec<_>>());
         assert_eq!((a.trace.judgments, a.verdict), (b.trace.judgments, Verdict::Unknown));
+    }
+}
+
+#[cfg(test)]
+mod follow_tests {
+    use super::*;
+    use crate::index::Builder;
+
+    /// Accepts everything, and says which term to follow.
+    struct Picky(&'static str, Vec<String>);
+    impl Judge for Picky {
+        fn score(&mut self, _: &str, candidates: &[&Passage], _: &[Evidence]) -> Result<Vec<f64>> {
+            Ok(candidates.iter().map(|p| if p.source == "noise" { 0.02 } else { 0.9 }).collect())
+        }
+        fn follow(&mut self, _: &str, terms: &[&str], _: &[Evidence]) -> Result<Option<Vec<f64>>> {
+            self.1.extend(terms.iter().map(|t| t.to_string()));
+            Ok(Some(terms.iter().map(|t| if t.to_lowercase().contains(self.0) { 0.9 } else { 0.1 }).collect()))
+        }
+    }
+
+    #[test]
+    fn the_judge_chooses_which_terms_are_searched() {
+        let mut builder = Builder::default();
+        builder.add("The Long Road", "The Long Road is a 1999 film directed by Maria Keller. It was shot in Oslo, Lisbon, Vienna and Madrid.", None, "film");
+        builder.add("Maria Keller", "Keller grew up in the town of Brixen.", None, "person");
+        for city in ["Oslo", "Lisbon", "Vienna", "Madrid"] {
+            builder.add(city, &format!("{city} is a capital city."), None, "city");
+        }
+        for i in 0..20 {
+            builder.add(&format!("Road {i}"), &format!("Road number {i} is a long road. A film was once shot near it."), None, "noise");
+        }
+        let index = builder.finish();
+        let question = "Where did the director of The Long Road grow up?";
+        // One term a hop: by weight alone some city or other is searched; the judge picks the director.
+        let config = Config { terms: 1, chosen_from: Some(8), hops: 1, ..Config::default() };
+        let mut judge = Picky("keller", Vec::new());
+        let found = index.search(question, &mut judge, &config).unwrap();
+        assert_eq!(found.trace.hops[1].terms.len(), 1);
+        assert!(found.trace.hops[1].terms[0].term.contains("keller"), "{:?}", found.trace.hops[1].terms);
+        assert!(found.passages.iter().any(|p| index.passage(p.id).source == "person"));
+        assert!(found.trace.term_judgments > 1 && judge.1.len() == found.trace.term_judgments);
+        // A judge that cannot say leaves the order by weight, and nothing is counted.
+        let mut plain = |_: &str, c: &[&Passage], _: &[Evidence]| Ok(vec![0.5; c.len()]);
+        let found = index.search(question, &mut plain, &config).unwrap();
+        assert_eq!((found.trace.hops[1].terms.len(), found.trace.term_judgments), (1, 0));
     }
 }

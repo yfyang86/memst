@@ -360,6 +360,7 @@ first three are still given. The method is SAG2's (`memst-sag`, see
 | `--judge-url`, `--judge-model` | where the judge is, if not the default for its kind |
 | `--search-hops 0\|1\|2` (`MEMST_SEARCH_HOPS`) | at 0 the judge only chooses among what the words found |
 | `--search-gate` (`MEMST_SEARCH_GATE`) | after each round, ask the judge whether what was found is enough: stop if so, and say in the reply when the search ended without |
+| `--search-follow` (`MEMST_SEARCH_FOLLOW`) | the judge chooses which terms a hop searches, from the sixty weightiest; measured on documents (+1 to +1.5 recall points for a third more money), not on conversations |
 | `MEMST_JUDGE_BUDGET` | dollars; once a judge that reports its cost has cost that much in this process, search is plain |
 
 **The judge reads your memory.** Every entry it is asked about is sent to

@@ -1,5 +1,100 @@
 # MemSt Release Notes
 
+## v1.4.0 - A search that goes on from what it finds
+
+*Release Date: 2026-12-30*
+
+MemSt can now search in several hops: by word first, then a judge says
+which of the passages found are needed for the question, and their rare
+words and names are searched in turn. It finds what shares no word with
+the question when another passage leads to it. The method is
+[SAG2](https://github.com/Zleap-AI/SAG-Benchmark) (arXiv:2610.22588, MIT;
+see `NOTICE`), written anew in Rust as the crate `memst-sag`, and checked
+against the original step by step.
+
+It is off unless you turn it on, because the judge is a model that is
+sent the passages it is asked about.
+
+### The search
+
+- **`memst-sag`**: an index built with no model (a second for ten
+  thousand passages), the loop of at most two hops, and judges. On the
+  three benchmarks of the paper the first pools, the terms of every hop
+  and the final ten are the same as the original's for all 3,000
+  questions when both are given the same judge.
+- **The published figures hold.** With the hosted decision model the
+  paper used (Jev 1.13 through OpenRouter): recall@10 86.27 on MuSiQue
+  (paper 86.62) and 97.67 on 2WikiMultiHopQA (97.42), 1,000 questions
+  each. The requests are byte for byte the original's; the model itself
+  varies between calls by about as much as the gap.
+- **Any chat model can be the judge.** Asked for a number per passage,
+  `deepseek-flash` reached 86.33 where Jev reached 87.17 on the same 100
+  questions, at many times the tokens and the wait.
+- **Every answer of a judge can be journaled** and a run replayed from
+  the journal with no key and no cost. A spending limit stops new
+  requests.
+
+### In memory, and for documents
+
+- **`memst mcp --search hops --judge jev|chat-number|chat-order`** ranks
+  notes, pages and transcript entries this way. Nothing of the search is
+  kept: entries are indexed in memory at each search, so what was
+  forgotten cannot be found or shown to the judge, and `memory_as_of`
+  searches the past the same way. If the judge fails or the budget is
+  used up, the search is made plainly and the audit log says so.
+- **On sixty LongMemEval-S questions** an agent with these tools was
+  right on 85.0%, against 71.7% by keyword and 83.3% with embeddings, at
+  about a cent a question and with no vectors to make. With the judge and
+  no hops (`--search-hops 0`) it was right on 83.3% at a quarter of a
+  cent: on conversations the gain is the judge choosing among what the
+  words found.
+- **`memst corpus index <folder> --out <file>`** and
+  **`memst corpus search <file> "<question>"`** do the same for a folder
+  of documents. Without `--judge` the order is by keyword and nothing
+  leaves the machine. Indexing again takes up what changed.
+
+### What the search knows about its result
+
+- **`--search-gate` / `--gate`**: after each round the judge is asked
+  whether what was found is enough. If so, no further hop is made; if the
+  search ends without, the result is marked and the memory tools say so
+  in their reply. On questions it had not seen this kept recall within
+  half a point with 89% (MuSiQue) and 67% (2Wiki) of the judgments, and a
+  marked result was incomplete 1.8 and 4.6 times as often as any. The
+  mark is still wrong two times in three where little is missed.
+- **On conversations the gate did not help** (80.0% against 85.0%, no
+  saving), so it is an option and off.
+- **Why passages are missed** can be measured with an answer key
+  (`memst_sag::assess`). On MuSiQue 60% and on 2Wiki 97% of the misses
+  are broken bridges: a needed passage was found, and the terms taken
+  from it did not reach the next.
+- **`--search-follow` / `--follow`**: the judge chooses which terms a hop
+  searches. On unseen questions: recall@10 +1.46 points on MuSiQue
+  (95% interval −0.38 to +3.42) and +1.12 on 2Wiki (+0.25 to +2.12), with
+  a third and a half fewer broken bridges, for a third more money.
+
+### What it does not do
+
+- The judge's scores order passages very well and are not probabilities:
+  the same number means something else in another round and on another
+  corpus. Thresholds fitted with one judge do not carry to another.
+- No local judge: a reranker and the open-weight decision models need a
+  machine to host them and were not tried.
+- Misses that share no word with anything found (a sixth of the broken
+  bridges) are out of reach of any choice of terms.
+- The sizes of the search (pool, seeds, terms, hops) are the published
+  ones; they were not tuned.
+- The measurements are on English encyclopedia questions and on sixty
+  conversation questions, with one hosted judge.
+
+### Upgrading
+
+Nothing changes unless `--search hops` is given. New options of
+`memst mcp`: `--search`, `--judge`, `--judge-url`, `--judge-model`,
+`--search-hops`, `--search-gate`, `--search-follow`; environment:
+`MEMST_SEARCH`, `MEMST_JUDGE`, `MEMST_JUDGE_KEY`, `MEMST_JUDGE_BUDGET`.
+New command: `memst corpus`. `docs/mcp.md`, "Search in several hops".
+
 ## v1.3.0 - A long session that fits its context window
 
 *Release Date: 2026-12-23*

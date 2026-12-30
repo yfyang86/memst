@@ -1,6 +1,6 @@
 //! A decision model: one calibrated number per passage (Jev, through OpenRouter's decisions interface).
 
-use super::{number, state, tokens, Service, CRITERION, ENOUGH, ENOUGH_FALSE, ENOUGH_TRUE, FALSE, TRUE};
+use super::{number, state, tokens, Service, CRITERION, ENOUGH, ENOUGH_FALSE, ENOUGH_TRUE, FALSE, FOLLOW, FOLLOW_FALSE, FOLLOW_TRUE, TRUE};
 use crate::index::Passage;
 use crate::search::{Evidence, Judge};
 use anyhow::{bail, Context, Result};
@@ -51,6 +51,19 @@ impl Decision {
 }
 
 impl Judge for Decision {
+    fn follow(&mut self, question: &str, terms: &[&str], evidence: &[Evidence]) -> Result<Option<Vec<f64>>> {
+        let text = |s: &str| serde_json::to_string(s).unwrap();
+        let batch: Vec<(u32, String)> = terms
+            .iter()
+            .enumerate()
+            .map(|(i, term)| (i as u32, format!("{{\"type\":\"noul\",\"instructions\":{{\"question\":{},\"search_term\":{}}},\"criteria\":{{\"true\":{},\"false\":{}}}}}", text(FOLLOW), text(term), text(FOLLOW_TRUE), text(FOLLOW_FALSE))))
+            .collect();
+        if batch.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        Ok(Some(self.ask(&state(question, evidence), &batch)?))
+    }
+
     fn enough(&mut self, question: &str, passages: &[&Passage]) -> Result<Option<f64>> {
         let text = |s: &str| serde_json::to_string(s).unwrap();
         let shown: Vec<Evidence> = passages.iter().map(|passage| Evidence { passage, earlier: None }).collect();

@@ -698,10 +698,17 @@ no judge of our own was calibrated; the mark was not used to escalate,
 there being nothing to escalate to.
 `benchmarks/results/sag/sprint34/REPORT.md`.
 
-**35. Better terms, and release** *(planned)*. A check that a term
-followed from a seed names the same thing in the passages it brings; a
-decision per term; a bounded sweep of the four sizes by number of hops;
-documents; release 1.4.0.
+**35. Better terms, and release 1.4.0** *(done)*. Why bridges break: for
+83 of 119 on the fitting half a linking term existed in a needed seed and
+was not among the twenty searched; a third hop is not what is missing.
+With `chosen_from` the judge says which of the sixty weightiest terms
+lead on. On unseen questions: recall@10 +1.46 on MuSiQue (−0.38 to
++3.42) and +1.12 on 2Wiki (+0.25 to +2.12), broken bridges 31 against 46
+and 8 against 16, for a third more money. All three criteria pass, the
+first on its threshold. Departures: no sweep of the sizes (two settings
+were bought), no check that a followed term names the same thing, no
+probe set. The workspace, the Python module and the command line report
+1.4.0. `benchmarks/results/sag/sprint35/REPORT.md`.
 
 Left out of these five: a term registry, learned-sparse and dense first
 pools, a distilled judge of our own, the extraction write path.
