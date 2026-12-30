@@ -36,11 +36,52 @@ pub struct Config {
     pub last_new: usize,
     /// How many of the final passages are reordered against repetition.
     pub spread: usize,
+    /// Ask the judge after each round whether what was found is enough, and act on it.
+    /// `None` is the search as published: every hop is made and nothing is said of the result.
+    pub gate: Option<Gate>,
+}
+
+/// When to stop early and when to say that the result is probably incomplete.
+///
+/// After each round the judge is asked one more question: do the ten best passages together
+/// hold everything the question needs ([`Judge::enough`])? The defaults were fixed on half of
+/// MuSiQue's questions with Jev 1.13 as judge and tested on the other half and on
+/// 2WikiMultiHopQA (`benchmarks/sag/README.md`, sprint 34). The answer is a number that means
+/// something different after each round and with each judge, so thresholds do not carry over
+/// to another judge: fit them again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gate {
+    /// Stop when the judge's answer is at least this; no further hop is made.
+    pub stop: f64,
+    /// When the search ends with an answer below this, the result is marked [`Verdict::Lacking`].
+    pub flag: f64,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Gate { stop: 0.7, flag: 0.2 }
+    }
+}
+
+/// What the search says of its own result. Only a search with a [`Gate`] says anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Verdict {
+    /// Not asked, or the judge cannot say.
+    #[default]
+    Unknown,
+    /// The judge's answer reached [`Gate::stop`].
+    Enough,
+    /// Between the two thresholds: all hops were made and nothing says the result falls short.
+    Likely,
+    /// Below [`Gate::flag`]: something the question needs was probably not found. A caller
+    /// should say so, search another way, or decline to answer, and not present the passages
+    /// as the whole of the evidence.
+    Lacking,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { pool: 100, seeds: 10, hops: 2, terms: 20, kept_first: 5, last_new: 20, spread: 10 }
+        Config { pool: 100, seeds: 10, hops: 2, terms: 20, kept_first: 5, last_new: 20, spread: 10, gate: None }
     }
 }
 
@@ -58,6 +99,12 @@ pub struct Evidence<'a> {
 pub trait Judge {
     /// One score per candidate, in the candidates' order.
     fn score(&mut self, question: &str, candidates: &[&Passage], evidence: &[Evidence]) -> Result<Vec<f64>>;
+
+    /// How likely it is that `passages` together hold everything the question needs, 0 to 1;
+    /// `None` from a judge that cannot say.
+    fn enough(&mut self, _question: &str, _passages: &[&Passage]) -> Result<Option<f64>> {
+        Ok(None)
+    }
 }
 
 impl<F: FnMut(&str, &[&Passage], &[Evidence]) -> Result<Vec<f64>>> Judge for F {
@@ -86,7 +133,7 @@ pub struct Term {
 }
 
 /// One passage of the result.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Scored {
     /// The passage's number.
     pub id: u32,
@@ -116,6 +163,8 @@ pub struct HopTrace {
     pub evidence: Vec<u32>,
     /// The seeds chosen for the next hop.
     pub seeds: Vec<u32>,
+    /// With a gate: the judge's answer to whether the ten best passages of this round are enough.
+    pub enough: Option<f64>,
 }
 
 /// What the whole search did.
@@ -140,6 +189,8 @@ pub struct Found {
     pub first_pool: Vec<Hit>,
     /// What happened on the way.
     pub trace: Trace,
+    /// What the search says of its own result.
+    pub verdict: Verdict,
 }
 
 fn better(a: &Scored, b: &Scored) -> std::cmp::Ordering {
@@ -391,7 +442,28 @@ impl Index {
             frontier = order.into_iter().filter(|c| !expanded.contains(&c.id)).take(config.seeds).collect();
             expanded.extend(frontier.iter().map(|c| c.id));
             step.seeds = frontier.iter().map(|c| c.id).collect();
+            let mut stop = false;
+            if let Some(gate) = &config.gate {
+                let top: Vec<&Passage> = step.scored.iter().take(10).map(|(id, _)| self.passage(*id)).collect();
+                step.enough = judge.enough(question, &top)?;
+                if let Some(enough) = step.enough {
+                    anyhow::ensure!((0.0..=1.0).contains(&enough), "the judge gave an answer outside 0..1: {enough}");
+                    found.trace.judgments += 1;
+                    found.verdict = if enough >= gate.stop {
+                        Verdict::Enough
+                    } else if enough < gate.flag {
+                        Verdict::Lacking
+                    } else {
+                        Verdict::Likely
+                    };
+                    stop = enough >= gate.stop && hop < hops;
+                }
+            }
             found.trace.hops.push(step);
+            if stop {
+                found.trace.ended = Some("the judge found the passages enough");
+                break;
+            }
         }
         let mut last = ranked(&retained);
         last.truncate(config.pool);
@@ -556,5 +628,57 @@ mod tests {
         let found = index.search("comet", &mut judge, &Config { hops: 0, ..Config::default() }).unwrap();
         // A copy is best, and the different passage comes before the other copies.
         assert_eq!(index.passage(found.passages[1].id).source, "other");
+    }
+
+    /// Accepts by source, and answers "enough" from how many accepted passages it is shown.
+    struct Counting(&'static [&'static str], usize, Vec<usize>);
+    impl Judge for Counting {
+        fn score(&mut self, _: &str, candidates: &[&Passage], _: &[Evidence]) -> Result<Vec<f64>> {
+            Ok(candidates.iter().map(|p| if self.0.contains(&p.source.as_str()) { 0.9 } else { 0.02 }).collect())
+        }
+        fn enough(&mut self, _: &str, passages: &[&Passage]) -> Result<Option<f64>> {
+            let have = passages.iter().filter(|p| self.0.contains(&p.source.as_str())).count();
+            self.2.push(have);
+            Ok(Some(if have >= self.1 { 0.95 } else { 0.05 }))
+        }
+    }
+
+    #[test]
+    fn a_gate_stops_when_the_judge_has_enough_and_says_so() {
+        let index = world();
+        let config = Config { gate: Some(Gate::default()), ..Config::default() };
+        let question = "Where was the director of The Long Road born?";
+        // The film alone is enough: the search stops after the first round.
+        let mut judge = Counting(&["film"], 1, Vec::new());
+        let found = index.search(question, &mut judge, &config).unwrap();
+        assert_eq!(found.trace.hops.len(), 1);
+        assert_eq!(found.verdict, Verdict::Enough);
+        assert_eq!(found.trace.ended, Some("the judge found the passages enough"));
+        assert!(found.trace.hops[0].enough.unwrap() > 0.9);
+        // Film and town are wanted: one hop brings the town, and the search stops there.
+        let mut judge = Counting(&["film", "town"], 2, Vec::new());
+        let found = index.search(question, &mut judge, &config).unwrap();
+        assert_eq!((found.trace.hops.len(), found.verdict), (2, Verdict::Enough));
+        assert_eq!(judge.2, [1, 2]);
+        // Three are wanted and one is never accepted: every hop is made and the result is marked.
+        let mut judge = Counting(&["film", "town"], 3, Vec::new());
+        let found = index.search(question, &mut judge, &config).unwrap();
+        assert_eq!(found.verdict, Verdict::Lacking);
+        // A round is asked about once, if it judged anything.
+        let judged = found.trace.hops.iter().filter(|hop| !hop.scored.is_empty()).count();
+        assert_eq!(judge.2.len(), judged);
+        assert_eq!(found.trace.judgments, found.trace.hops.iter().map(|hop| hop.scored.len()).sum::<usize>() + judged);
+    }
+
+    #[test]
+    fn without_a_gate_or_with_a_judge_that_cannot_say_nothing_changes() {
+        let index = world();
+        let question = "Where was the director of The Long Road born?";
+        let mut plain = accept(&[]);
+        let a = index.search(question, &mut plain, &Config::default()).unwrap();
+        let mut plain = accept(&[]);
+        let b = index.search(question, &mut plain, &Config { gate: Some(Gate::default()), ..Config::default() }).unwrap();
+        assert_eq!(a.passages.iter().map(|p| p.id).collect::<Vec<_>>(), b.passages.iter().map(|p| p.id).collect::<Vec<_>>());
+        assert_eq!((a.trace.judgments, a.verdict), (b.trace.judgments, Verdict::Unknown));
     }
 }

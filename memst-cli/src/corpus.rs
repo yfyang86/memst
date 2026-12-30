@@ -39,6 +39,10 @@ pub enum CorpusCommand {
         /// How many hops after the first search: 0, 1 or 2.
         #[arg(long, default_value_t = 2)]
         hops: usize,
+        /// Ask the judge after each round whether what was found is enough: stop early if
+        /// so, and say when the search ended without enough.
+        #[arg(long)]
+        gate: bool,
         /// Say what each hop did: its search terms and how many passages it brought.
         #[arg(long)]
         trace: bool,
@@ -189,9 +193,9 @@ pub fn run(command: &CorpusCommand) -> Result<()> {
                 println!("since the last index: {added} added, {removed} removed, {changed} changed");
             }
         }
-        CorpusCommand::Search { index, question, judge, top, hops, trace, json } => {
+        CorpusCommand::Search { index, question, judge, top, hops, gate, trace, json } => {
             let index = Index::open(index)?;
-            let config = Config { hops: (*hops).min(2), ..Config::default() };
+            let config = Config { hops: (*hops).min(2), gate: gate.then(memst_sag::Gate::default), ..Config::default() };
             let found = match select_judge(judge)? {
                 Some(make) => index.search(question, make().as_mut(), &config)?,
                 None => {
@@ -210,7 +214,7 @@ pub fn run(command: &CorpusCommand) -> Result<()> {
                     })
                     .collect();
                 let hops: Vec<_> = found.trace.hops.iter().map(|hop| json!({"terms": hop.searched, "brought": hop.pool.len(), "judged": hop.scored.len()})).collect();
-                println!("{}", serde_json::to_string_pretty(&json!({"passages": passages, "hops": hops, "judgments": found.trace.judgments, "ended": found.trace.ended}))?);
+                println!("{}", serde_json::to_string_pretty(&json!({"passages": passages, "hops": hops, "judgments": found.trace.judgments, "ended": found.trace.ended, "verdict": format!("{:?}", found.verdict).to_lowercase()}))?);
                 return Ok(());
             }
             if *trace {
@@ -219,6 +223,9 @@ pub fn run(command: &CorpusCommand) -> Result<()> {
                     println!("hop {number}: {} passages by {terms}", hop.pool.len());
                 }
                 println!("{} judgments{}\n", found.trace.judgments, found.trace.ended.map(|why| format!("; ended early: {why}")).unwrap_or_default());
+            }
+            if found.verdict == memst_sag::Verdict::Lacking {
+                println!("The judge did not find these passages enough for the question: something it needs was probably not found.\n");
             }
             for p in shown {
                 let passage = index.passage(p.id);

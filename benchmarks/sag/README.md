@@ -109,3 +109,90 @@ and beat the order form, against what was expected. `benchmarks/results/sag/spri
 | `compare.py` | Compares a run with the reference's per-question records, on the same questions |
 | `payload_check.py` | Runs the reference's client and loop from our journal: proves the requests are the same |
 | `../../memst-sag/examples/bench.rs` | Runs a dataset with a judge, with a journal and a budget |
+
+## Sprint 34: what the search knows about its own result
+
+The search of sprints 31 to 33 returns ten passages and says nothing about
+them. This sprint asks what it can know: why it misses what it misses,
+whether the judge's numbers can be read as probabilities, and whether it
+can tell a complete result from an incomplete one, so as to stop early
+when it has enough and to say so when it has not.
+
+Everything is worked out from the journal of sprint 32 (every hop of
+every question, replayed without a request), plus one new request per
+round and question: the judge is asked whether the ten best passages
+together state everything the question needs (`Judge::enough`; the
+wording is ours, `judge::ENOUGH`). That costs about $0.0002 a question.
+
+**The split.** MuSiQue's even-numbered questions (500) are for looking and
+fitting; the odd-numbered (500) and 2WikiMultiHopQA (1,000) are for
+testing, once. Until this section was committed, nothing was computed on
+the test questions beyond what sprint 32 reported for the whole sets.
+
+### What the fitting half showed
+
+`python benchmarks/sag/assess.py <traces> --gated <gated> --only even`
+
+- **Why passages are missed.** 214 of 1,332 needed passages are missing
+  from the first ten. 56% were never brought in though a needed passage
+  had been found and used as a seed (the bridge broke); 37% the judge
+  scored below 0.1; 4% it scored higher and still ranked out; 3% are
+  first-hop misses.
+- **The judge's scores.** They order passages very well (AUC 0.97 to
+  0.99) and the same number means different things in different rounds:
+  of the passages scored 0.5 or more, 66% are needed in the first round
+  and 80% in the last.
+- **Summaries of the scores say little about the whole result.** The best
+  score, the second best, how many pass 0.5: none predicts whether the ten
+  are complete better than AUC 0.67, and after the first round none better
+  than 0.56.
+- **Asking does.** The answer to "are these enough?" separates complete
+  from incomplete results with AUC 0.87 after the first round, 0.82 after
+  the second, 0.78 after the last. It is not a probability: an answer
+  below 0.2 goes with a complete result 10% of the time after the first
+  round and 42% after the last.
+
+### The gate
+
+`Gate { stop: 0.7, flag: 0.2 }`, fixed on the fitting half. After each
+round the judge is asked; at 0.7 or more the search stops and makes no
+further hop; when it ends below 0.2 the result is marked `Lacking`.
+On the fitting half: recall@10 85.90 against 86.45 with every hop, 87.9%
+of the judgments, 114 questions stopped early (89.5% of them complete);
+32.2% marked, of which 58.4% are incomplete against 31.8% overall; of the
+rest 80.8% are complete.
+
+### Criteria (written before anything was run on the test questions)
+
+On MuSiQue's odd-numbered questions, with the thresholds above:
+
+| # | Criterion | Passes if |
+|---|---|---|
+| K1 | Stopping early costs little recall | recall@10 with the gate at most 1.0 point below every hop |
+| K2 | It saves work | judgments a question, the asking included, at most 95% of every hop |
+| K3 | The mark means something | marked results are incomplete at least 1.5 times as often as all results, and unmarked results are complete at least 8 points more often than all |
+| K4 | The asked answer separates | AUC of "enough" against completeness at least 0.75 after each round |
+
+On 2WikiMultiHopQA, same thresholds, nothing refitted:
+
+| # | Criterion | Passes if |
+|---|---|---|
+| K5 | The gate carries over | recall@10 at most 1.0 point below every hop, and marked results incomplete at least 1.5 times as often as all |
+
+Reported without a threshold, for both: the classes of failure; the
+calibration tables by round; the outcome of every question in one table
+(answered and complete, answered and incomplete, declined, declined
+though complete), so that nothing declined leaves a denominator; and how
+far two calls of the judge on the same request differ (the thirty
+repeated questions of sprint 32).
+
+Expected beforehand. K1, K2 and K4 should hold: the two halves are drawn
+alike. K3 is closer: the lift on the fitting half is 1.84 and the gain
+12 points, so it should pass, by less. K5 is the open one. 2Wiki's
+results are complete far more often (all evidence in ten: about 93%), so
+few are incomplete to be marked, and a threshold fitted where a third are
+incomplete will likely mark too many; we expect the recall part to pass
+and the mark's lift to pass with a wide margin of error, and would not be
+surprised by a mark that fires on a fifth of the questions where one in
+fourteen is incomplete. If so, that is the finding: the threshold is a
+cardinal use of an ordinal instrument and does not travel.
