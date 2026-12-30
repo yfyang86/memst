@@ -43,6 +43,9 @@ pub enum CorpusCommand {
         /// so, and say when the search ended without enough.
         #[arg(long)]
         gate: bool,
+        /// Let the judge choose which terms each hop searches, from the sixty weightiest.
+        #[arg(long)]
+        follow: bool,
         /// Say what each hop did: its search terms and how many passages it brought.
         #[arg(long)]
         trace: bool,
@@ -193,9 +196,9 @@ pub fn run(command: &CorpusCommand) -> Result<()> {
                 println!("since the last index: {added} added, {removed} removed, {changed} changed");
             }
         }
-        CorpusCommand::Search { index, question, judge, top, hops, gate, trace, json } => {
+        CorpusCommand::Search { index, question, judge, top, hops, gate, follow, trace, json } => {
             let index = Index::open(index)?;
-            let config = Config { hops: (*hops).min(2), gate: gate.then(memst_sag::Gate::default), ..Config::default() };
+            let config = Config { hops: (*hops).min(2), gate: gate.then(memst_sag::Gate::default), chosen_from: follow.then_some(60), ..Config::default() };
             let found = match select_judge(judge)? {
                 Some(make) => index.search(question, make().as_mut(), &config)?,
                 None => {

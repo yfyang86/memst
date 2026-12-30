@@ -62,6 +62,7 @@ Author: Yifan Yang <yfyang.86@hotmail.com>
 - **memst-sleep**: Async sleep-time consolidation pipeline
 - **memst-extract-v2**: KG extraction with domain ontologies (SQLite storage)
 - **memst-mcp**: MCP (Model Context Protocol) server
+- **memst-sag**: search in several hops over a lexical index, with a judge that says which passages are needed (after SAG2; see `NOTICE`)
 - **memst-cli**: `memst` CLI binary
 - **memst-py**: Python extension module (`import memst`)
 - **memst-lib**: Shared library/FFI glue
@@ -350,6 +351,7 @@ maturin develop --release && python -m pytest memst-py/tests -v
 - Roadmap and sprint status: `docs/ROADMAP.md`
 - Release notes: `Release Note.md`
 - Agent memory over MCP, and keeping a long session inside its window: `docs/mcp.md`
+- Search in several hops, for memory and for folders of documents: `docs/mcp.md` ("Search in several hops"), measurements in `benchmarks/sag/README.md`
 - Web server and UI: `apps/README.md`
 
 ## Feature Roadmap

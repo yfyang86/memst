@@ -50,7 +50,7 @@ Where to read more: `docs/ROADMAP.md` (what each sprint did, in detail),
 | 32 | Judges for the multi-hop search | Done: Jev reproduces the paper within the model's own variation (MuSiQue 86.27 against 86.62); a chat judge by number is close on 100 questions; answers journaled for replay (`benchmarks/results/sag/sprint32/REPORT.md`) |
 | 33 | The multi-hop search behind the memory tools, and `memst corpus` | Done: `--search hops --judge <kind>`, off by default; sixty LongMemEval-S questions at 85.0% against 71.7% by keyword and 83.3% with embeddings; with the judge and no hops 83.3% at a quarter of the cost (`benchmarks/sessions/README.md`, round 14) |
 | 34 | What the search knows about its own result | Done: a gate that asks the judge whether the result is enough; on unseen questions it keeps recall within 0.4 points with 89% (MuSiQue) and 67% (2Wiki) of the judgments, and marks results that are incomplete 1.8 and 4.6 times as often as any; most misses are broken bridges; in memory the gate did not help and is off (`benchmarks/results/sag/sprint34/REPORT.md`) |
-| 35 | Better bridge terms, documentation and release 1.4.0 | Planned; see `docs/ROADMAP.md` |
+| 35 | Better bridge terms, and release 1.4.0 | Done: the judge chooses the terms of a hop (+1.46 recall points on MuSiQue, +1.12 on 2Wiki, on unseen questions); version set to 1.4.0 and release notes written; see "The release" for the tag (`benchmarks/results/sag/sprint35/REPORT.md`) |
 
 Future work, not scheduled: **a second client**. Everything was tested with
 Pi and with a plain MCP client we wrote. A client written by someone else
@@ -185,6 +185,19 @@ Updated 2026-11-20, after sprint 16.
   needs an account or key.
 
 ### The release
+
+Version 1.4.0 (sprints 31 to 35, the search in several hops) is set in the
+same three places, with its section in `Release Note.md`. The Pi package
+stays at 0.2.0 and the dsh plugin at 0.1.0: neither changed. To release
+it, tag `main` once `dev` is merged there:
+
+```bash
+git checkout main && git pull && git tag -a v1.4.0 -m "MemSt 1.4.0" && git push origin v1.4.0
+```
+
+The `v1.3.0` release described below was never replaced. With 1.4.0 out it
+no longer needs to be: delete the faulty release and its tag, or leave
+them and say in the release's text that 1.4.0 supersedes it.
 
 Version 1.3.0 (sprints 26 to 29) is set in the same three places, with its
 section in `Release Note.md`; the Pi package is 0.2.0. To release it, tag

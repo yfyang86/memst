@@ -290,3 +290,18 @@ it to remain, between +1 and +2 points, so B1 is even odds. B2 should
 pass if B1 does. On 2Wiki 97.7% is already found and the 78 misses are
 nearly all broken bridges, so there is something to gain and little room
 to show it in 200 questions; B3 should pass.
+
+### Result
+
+All three criteria pass. `benchmarks/results/sag/sprint35/REPORT.md`.
+
+| | MuSiQue (200 unseen) | 2Wiki (200) |
+|---|---|---|
+| recall@10, terms chosen by the judge / by weight | 87.67 / 86.21 | 98.88 / 97.75 |
+| difference (95% interval) | +1.46 (−0.38 to +3.42) | +1.12 (+0.25 to +2.12) |
+| all evidence in ten | 69.5% / 66.0% | 96.0% / 93.0% |
+| needed passages classed "bridge broke" | 31 / 46 | 8 / 16 |
+
+B1 passes on its threshold with an interval that includes zero; on 2Wiki
+the gain is clearer than we expected. It costs 120 more short judgments
+a question and about a third more money.
