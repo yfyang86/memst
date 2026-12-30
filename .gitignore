@@ -112,3 +112,6 @@ benchmarks/.harness-work/
 ## Evaluation datasets and work
 third/longmemeval
 benchmarks/.harness-work
+third/sag
+third/sag-journal
+benchmarks/results/sag/mac/journal-*
