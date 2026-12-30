@@ -87,3 +87,12 @@ order form above the number form. Neither is a criterion; the result is reported
 
 Not done in this sprint: a local reranker (the paper's best one is five points under Jev and needs
 a GPU) and the open-weight decision models, which need a machine to host them.
+
+### Added during the sprint: the full sets
+
+After the subset runs passed, the key's limit was raised to $25. Before running further, this was
+added: the remaining 400 MuSiQue questions and the remaining 850 of 2WikiMultiHopQA are run with
+Jev, capped at $1.90 and $3.95, because sprint 34 needs both sets whole. The same bounds then apply
+to the full sets, against the reference's own full runs: MuSiQue recall@10 within 1.5 points of
+86.62, with hop 0 and hop 1 within 1.5 of 67.93 and 83.36; 2WikiMultiHopQA within 2.0 of 97.43.
+HotpotQA stays at 150 questions.
