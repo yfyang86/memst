@@ -111,6 +111,18 @@ rare words and names of those passages.
 In order. Tasks 0 to 2 need no key and cost nothing. Keys are only ever
 in the environment, never in a file of the repository.
 
+One script does tasks 0 and 1 (build, test, data, journal, replay, and
+the comparison with the committed runs), and tasks 3 and 4 when asked:
+
+```bash
+benchmarks/sag/run_mac.sh                                             # tasks 0 and 1
+STEPS=local LOCAL_MODEL=<model> LOCAL_LIMIT=10 benchmarks/sag/run_mac.sh   # task 3
+STEPS=memory LOCAL_MODEL=<model> benchmarks/sag/run_mac.sh            # task 4
+```
+
+It ends with `PASS` when the replay gives the committed results; its
+header lists the settings. The commands below are what it runs.
+
 - [ ] **0. Build and test.**
   ```bash
   git checkout main && git pull
