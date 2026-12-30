@@ -653,11 +653,17 @@ pool, terms, later pools and final ten. With a judge that knows the gold
 passages, 8.57% of MuSiQue's gold passages never enter a pool (14.9% on
 four-fact questions). `benchmarks/results/sag/sprint31/REPORT.md`.
 
-**32. Judges and the published figures** *(planned)*. The hosted decision
-model (Jev, through OpenRouter), a general model in two forms (a rank and
-a probability), a local reranker if it fits; a journal of requests so a
-run can resume and be replayed. Done when MuSiQue with Jev is near the
-paper's 86.62 and its steps by hop (67.93 / 83.36 / 86.62).
+**32. Judges and the published figures** *(done)*. `Decision` asks a
+decision model as SAG2 does (Jev through OpenRouter); `Chat` asks any
+chat model for a number per passage or for an order; a journal keeps
+every answer, so a run resumes and replays. With Jev: MuSiQue 86.27
+(paper 86.62; hop 0 and hop 1 at 67.62 and 83.05 against 67.93 and
+83.36), 2WikiMultiHopQA 97.67 (97.42). The requests are byte for byte
+the reference's; the hosted model varies between calls by about as much
+as the gap. `deepseek-flash` asked for numbers reached 86.33 where Jev
+reached 87.17 on the same 100 questions, at many times the tokens and
+the wait. Not done: a local reranker, open-weight decision models.
+`benchmarks/results/sag/sprint32/REPORT.md`.
 
 **33. Into MemSt** *(planned)*. `memst corpus` for documents; transcripts
 and notes as passages for `memory_read`; adding and removing single

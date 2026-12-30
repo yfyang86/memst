@@ -21,6 +21,14 @@ include-flate-compress = "=0.3.1"
 unicode-normalization = "0.1"
 unicode-script = "0.5"
 feruca = "0.13"
+serde_json = { version = "1", optional = true }
+sha2 = { version = "0.10", optional = true }
+reqwest = { version = "0.11", features = ["blocking", "json"], optional = true }
+
+[features]
+# The judges that call a model over HTTP, and the journal that keeps their answers.
+default = ["judges"]
+judges = ["dep:serde_json", "dep:sha2", "dep:reqwest"]
 
 [dev-dependencies]
 serde_json = "1"
