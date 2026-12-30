@@ -47,7 +47,8 @@ Where to read more: `docs/ROADMAP.md` (what each sprint did, in detail),
 | 29 | When to fold, and whether it pays | Done: `context_advise` and `MEMST_FOLD_POLICY=cost`; `benchmarks/folding`, two rounds. Nothing lost (18 of 18 in every arm); folding did not pay at the model's listed prices, so the default stays the share of the window; `recover` by words added after round 1 |
 | 30 | Release 1.3.0 | Version set and release notes written; see "The release" for the tag |
 | 31 | Multi-hop search after SAG2: the engine without a model | Done: `memst-sag` gives the same pools, terms and final ten as SAG2's code on 3,000 questions; no real judge yet (`benchmarks/results/sag/sprint31/REPORT.md`) |
-| 32–35 | Judges, into MemSt, knowing when it failed, better terms and release 1.4.0 | Planned; see `docs/ROADMAP.md` |
+| 32 | Judges for the multi-hop search | Done: Jev reproduces the paper within the model's own variation (MuSiQue 86.27 against 86.62); a chat judge by number is close on 100 questions; answers journaled for replay (`benchmarks/results/sag/sprint32/REPORT.md`) |
+| 33–35 | Into MemSt, knowing when it failed, better terms and release 1.4.0 | Planned; see `docs/ROADMAP.md` |
 
 Future work, not scheduled: **a second client**. Everything was tested with
 Pi and with a plain MCP client we wrote. A client written by someone else

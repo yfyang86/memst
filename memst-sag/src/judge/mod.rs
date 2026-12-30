@@ -35,7 +35,7 @@ pub(crate) const EARLIER_NOTE: &str = "Scores are tentative judgments of each pa
 /// A rough count of the tokens a text costs: enough to keep a request under a limit.
 pub(crate) fn tokens(text: &str) -> usize {
     let wide = text.chars().filter(|c| *c as u32 >= 0x2E80).count();
-    (text.len() - wide * 3) / 3 + wide + 1
+    (text.len() - wide * 3) / 4 + wide + 1
 }
 
 pub(crate) fn number(value: f64) -> String {

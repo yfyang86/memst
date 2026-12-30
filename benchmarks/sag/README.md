@@ -96,3 +96,16 @@ Jev, capped at $1.90 and $3.95, because sprint 34 needs both sets whole. The sam
 to the full sets, against the reference's own full runs: MuSiQue recall@10 within 1.5 points of
 86.62, with hop 0 and hop 1 within 1.5 of 67.93 and 83.36; 2WikiMultiHopQA within 2.0 of 97.43.
 HotpotQA stays at 150 questions.
+
+### Result
+
+Every criterion passes, on the subsets and on the full sets: MuSiQue 86.27 against 86.62, 2Wiki
+97.67 against 97.42, with byte-identical requests; the rest is the hosted model varying between
+calls. The chat judge by number reached 86.33 where Jev reached 87.17 on the same 100 questions,
+and beat the order form, against what was expected. `benchmarks/results/sag/sprint32/REPORT.md`.
+
+| File | What |
+|---|---|
+| `compare.py` | Compares a run with the reference's per-question records, on the same questions |
+| `payload_check.py` | Runs the reference's client and loop from our journal: proves the requests are the same |
+| `../../memst-sag/examples/bench.rs` | Runs a dataset with a judge, with a journal and a budget |
