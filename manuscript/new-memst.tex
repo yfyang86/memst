@@ -1,0 +1,359 @@
+% MemSt, the development since the first paper (sprints 17 to 35).
+% Every figure here is copied from a result file in the repository; the
+% source is named in a comment above each table. Nothing is generated.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[a4paper, margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{url}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[comma,numbers,compress]{natbib}
+\bibliographystyle{plainnat}
+\definecolor{YaleBlue}{rgb}{0.06,0.30,0.56}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, citecolor={YaleBlue}, linkcolor={YaleBlue}, urlcolor={YaleBlue}}
+\usepackage[capitalise]{cleveref}
+
+\newcommand{\memst}{\textsc{MemSt}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\ci}[2]{($#1$ to $#2$)}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}X}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\title{\textbf{\memst} Since the First Paper:\\ Memory in Use, Sessions That Fit Their Window,\\ and a Multi-Hop Search with a Judge}
+\author{Yifan Yang\\
+\vspace{0.5em}
+\href{mailto:yfyang.86@hotmail.com}{\texttt{yfyang.86@hotmail.com}}}
+\date{Technical report, version 1.4.0, 30 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+The first paper on \memst\ described a versioned memory store for LLM agents and found that its knowledge graph did not answer questions better than the raw record, while a reader that works through retrieved evidence did. This report covers what was built and measured afterwards, in three parts. \textbf{(1) Memory in use.} On tests we did not write, an agent that searches \memst's transcripts through its tools went from 61.7\% to 85.0\% judged accuracy on sixty LongMemEval-S questions over four changes, each measured on the same questions; recording sessions outside the model's control turned out to be what makes memory hold what nobody decided to keep. \textbf{(2) Sessions that fit their window.} Folding finished work into summaries that point back to the originals lost nothing in any run, and at the prices of the model we used it did not pay. \textbf{(3) A multi-hop search with a judge.} We reimplemented SAG2, a retrieval method that uses BM25 pools and a model that judges each passage, in Rust, checked it step by step against the original, and reproduced its published recall (86.27 against 86.62 on MuSiQue; 97.67 against 97.42 on 2WikiMultiHopQA). We then asked what such a search can know about its own result. It can be told when to stop and when its result is probably incomplete, by asking the judge one more question; most of what it misses is missed between one passage and the next, not at the first step and not by the judge; and letting the judge choose the search terms recovers part of that. Every measurement had its pass criteria and our expectations committed to the repository before its first run, and we report where the expectations were wrong. Several results are negative.
+
+\vspace{2mm}
+\noindent\textbf{Code and results}: \url{https://github.com/yfyang86/memst}
+\end{abstract}
+
+%==============================================================================
+\section{Introduction}
+
+\memst\ is an open-source memory store for LLM agents: a content-addressed, versioned record of conversations, and a server that gives one user's memory to agents through the Model Context Protocol~\cite{mcpspec}. The first paper reported a like-for-like evaluation in which a knowledge graph built from the conversations did not beat retrieval over the raw turns, and argued that a memory system's value lies in what the record supports: versioning, provenance, correction, deletion, and control over what an agent may write into its own future context.
+
+That paper ended with open questions, and with a test of memory in use that every configuration passed, 140 runs of 140, which measures nothing. This report covers the nineteen development rounds since (sprints 17 to 35 in the repository's roadmap). Three questions organize it.
+
+\begin{enumerate}[leftmargin=*, itemsep=2pt]
+\item \emph{Does an agent with these tools answer questions about a long history, on tests we did not write?} (\cref{sec:inuse})
+\item \emph{Can a long session be kept inside its context window without losing what was in it, and does that save money?} (\cref{sec:fold})
+\item \emph{Can a search find what shares no word with the question, without embeddings, and can it know when it has failed?} (\cref{sec:sag})
+\end{enumerate}
+
+The third is the largest. It began from SAG2~\cite{sag2}, which reports multi-hop retrieval on a par with embedding-based systems using only BM25~\cite{robertson2009bm25} and a model that says of each passage whether it is needed, and from a design note that asked for more than SAG2 gives: a retrieval layer that records why it failed, and that can decline.
+
+\paragraph{What this report is not.} It is not a comparison of memory systems. Every comparison here is between two settings of \memst, or between \memst's port of a method and that method's own published records, on the same questions.
+
+%==============================================================================
+\section{Method}
+\label{sec:method}
+
+The same rules were followed in every round, and they are the reason some of the tables below contain failures.
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Criteria first.} Before the first run of a measurement, its pass criteria and what we expected were committed to the repository. The commit is named in each report, so the order can be checked. Where a setting was fitted (a threshold, a choice between two variants), it was fitted on one set of questions and tested once on another.
+\item \textbf{The first run is the outcome.} A run made after a fix is reported separately, since it is made on the cases the fix was written against. A run chosen after seeing a result is labelled as a description, not a test.
+\item \textbf{Paired comparisons.} Two settings are compared on the same questions, and the difference is given with a 95\% bootstrap interval over questions.
+\item \textbf{Nothing leaves a denominator.} When a system declines to answer, the question still counts.
+\item \textbf{One model, mostly one run.} The agent and the answer grader are \code{deepseek-flash}; the judge of \cref{sec:sag} is the hosted decision model Jev 1.13 unless stated. Most cells are one run. Both the agent and the judge vary between runs, and we say where that limits a claim.
+\end{itemize}
+
+Recall@10 is the share of a question's needed passages among the first ten returned; ``all evidence'' is the share of questions for which all of them are.
+
+%==============================================================================
+\section{Memory in Use}
+\label{sec:inuse}
+
+\subsection{Facts said in passing}
+
+Round 6 used histories of 24 sessions in which facts are mentioned in passing and some change twice (192 questions). An agent in the Pi harness with \memst's extension answered 96 of 96; a plain MCP client answered 20 of 96. The extension records every message of a session; the plain client records nothing, so its memory holds only what the model chose to note, which was 4 of 80 facts. Pi answered the stable facts from recorded transcripts: only 4 of 32 had ever been written as notes.
+
+We then tried to give the plain client the same, by asking the model in the server's instructions to record each message (round 13). It recorded nothing: none of eighty facts was in a transcript, and the criterion failed (28 of 80 answered, from notes). \emph{Asking a model to record a session is not a way to have it recorded}; it has to be done by code that runs on every message whatever the model does.
+
+\subsection{Sixty questions we did not write}
+
+Sixty LongMemEval-S questions~\cite{wu2024longmemeval} (thirty \emph{knowledge-update}, thirty \emph{multi-session}; six of the sixty ask about something never said) were put to an agent whose only access to a history of about fifty sessions is \memst's tools. The same sixty were used in every round, so each change is a paired comparison with the one before. \Cref{tab:lme} gives the sequence.
+
+% Sources: benchmarks/results/sessions-round7-longmemeval, -round10-read-path,
+% -round11-embeddings-full, -round14-hops, -round14-judge-only, -round15-gate
+% (summary.json of each); benchmarks/sessions/README.md, rounds 7 to 15.
+\begin{table}[t]
+\centering
+\caption{Sixty LongMemEval-S questions, answered by an agent through \memst's memory tools. Judged accuracy as scored; the six questions about things never said are counted wrong in every row (see text). ``Judge cost'' is the hosted judge's price per question.}
+\label{tab:lme}
+\small
+\begin{tabularx}{\textwidth}{@{}Lrrrr@{}}
+\toprule
+What the tools did & Judged right & Multi-session & Prompt tokens & Judge cost \\
+\midrule
+Search transcripts by keyword (round 7) & 61.7\% & & & \\
+Return forty entries in order, with how to read them (10) & 71.7\% & 18 of 27 & 12{,}411 & \\
+\quad and search by meaning as well, BGE-M3 (11) & 83.3\% & 24 of 27 & 11{,}885 & \\
+\quad or rank with the multi-hop search and a judge (14) & \textbf{85.0\%} & 25 of 27 & 7{,}204 & \$0.0099 \\
+\quad or the judge with no hops (14, added afterwards) & 83.3\% & 24 of 27 & 5{,}342 & \$0.0025 \\
+\quad or hops with the gate of \cref{sec:gate} (15) & 80.0\% & 22 of 27 & 7{,}322 & \$0.0099 \\
+\midrule
+\multicolumn{5}{@{}l}{\emph{The evaluation harness on the same questions, no agent}} \\
+One-shot dense retrieval, read directly & 68.3\% & & 4{,}413 & \\
+Dense retrieval, forty turns, reader reasons first & 91.7\% & & 8{,}640 & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{The read path.} The first paper found that the gain was in the reader working through the evidence. Carrying that into the tools (round 10: \code{memory\_read} returns up to forty transcript entries in the order they were said, with dates, followed by how to read them) raised accuracy by ten points \ci{-1.7}{+21.7}.
+
+\paragraph{Search by meaning.} Joining the keyword order with nearness of meaning under BGE-M3~\cite{chen2024bge}, by reciprocal rank fusion~\cite{cormack2009rrf}, added 11.7 points \ci{+1.7}{+21.7}, nearly all on multi-session questions. The vectors are a cache; because a vector can be turned back into an approximation of its text, it is removed when its text is forgotten.
+
+\paragraph{A judge.} Round 14 ranked with the search of \cref{sec:sag}: 85.0\% against keyword search's 71.7\%, a gain of 13.3 points \ci{+5.0}{+23.3}, eight questions gained and none lost, and level with embeddings (+1.7, \ci{-3.3}{+6.7}) with no vectors to make. We had written beforehand that it would pass ``by a little'' and stay below embeddings; that was wrong. The judge kept about 2.4 entries per search where keyword search returns up to forty, and the agent read 7{,}200 prompt tokens in place of 12{,}400. That suggested the hops might not be what helps, so one more run was made with the judge and no hops: 83.3\%, one question fewer, at a quarter of the cost. This run was chosen after seeing the first and is a description, not a test. It agrees with what we had written about these questions: they seldom need an entry that is reached only through another. On conversations, what the method brings is a reader that says which of the found entries are needed.
+
+\paragraph{Declining.} The six questions about things never said are scored wrong in every row. In rounds 14 and 15 the agent did decline on all six, in its own words; the scorer does not read its wording as declining. Counting them as the correct answers they are gives 95.0\% for round 14 and 93.3\% for round 11. We report the scored figure in the table because it is the one comparable across rounds.
+
+\subsection{Other rounds}
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item \textbf{Whom a note is about} (round 8, 420 runs). With 5{,}000 notes in memory, wrong answers fell from 9 of 120 to 3 of 120 once a note carries its subject and search ranks the notes a question is about first. The difference could arise by chance one time in seven.
+\item \textbf{The offline pass at size} (round 9). A pass that reads transcripts and corrects notes was shown every note, 350{,}000 tokens at 5{,}000 notes; it is now shown at most eighty, chosen per statement, in about 17{,}600 tokens whatever memory holds. It corrected the wrong note in 3 of 10 runs when notes were chosen per stretch of transcript and in 8 of 10 when chosen per statement. Notes and pages beside transcripts were not shown to help on thirty LongMemEval-S questions (76.7\% against 70.0\%, \ci{-6.7}{+20.0}).
+\item \textbf{A stale note in other words} (round 12). When the user's later statement shares no word with the note it contradicts, the agent answered from the stale note in 30 of 30 runs without an embedder and from the statement in 27 of 30 with one, correcting the note each time. The three misses are one pair whose cosine is 0.43, under the limit of 0.52.
+\end{itemize}
+
+%==============================================================================
+\section{A Session That Fits Its Window}
+\label{sec:fold}
+
+A harness shows the model the whole conversation on every request, and a long session outgrows the window. Following Penro Loop~\cite{penroloop}, \memst\ archives every message of a session, lets the model replace a finished stretch with a summary of its own (a \emph{fold}) that says how to read the originals, puts large tool output aside behind a preview, and reads any of it back on request. It is built on \memst's storage so that the transcript stays the one copy of what was said: forgetting reaches the archive, the summaries and what was put aside. Plugins for two harnesses (Pi and DeepSeek Harness) use it.
+
+The engine can also say when folding pays: finished work pays rent on every later request, a fold has a price, and a fold is advised when the rent paid reaches the price. This is the core of Penro Loop's controller without its learned estimates.
+
+% Source: benchmarks/results/folding/REPORT.md (round1.json, round2.json).
+\begin{table}[t]
+\centering
+\caption{Folding in sessions of about forty requests (three sessions per cell; costs are ratios to not folding in the same round). ``Listed'' prices cached input at a fiftieth of input, as the model's price list does; ``tenth'' at a tenth. In round 2, \code{recover} could return only the lines containing given words.}
+\label{tab:fold}
+\small
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Round & Policy & Questions right & Folds & Cost, listed & Cost, tenth \\
+\midrule
+1 & no folding & 18 of 18 & 0.0 & 1.00 & 1.00 \\
+  & remind by share of window & 18 of 18 & 3.3 & 1.25 & 1.10 \\
+  & fold when it pays (listed prices) & 18 of 18 & 0.3 & 1.24 & 1.13 \\
+  & fold when it pays (tenth) & 18 of 18 & 4.3 & 1.74 & 1.23 \\
+\midrule
+2 & no folding & 18 of 18 & 0.0 & 1.00 & 1.00 \\
+  & remind by share of window & 18 of 18 & 1.0 & 1.12 & 1.01 \\
+  & fold when it pays (listed prices) & 18 of 18 & 0.7 & 1.13 & 1.10 \\
+  & fold when it pays (tenth) & 18 of 18 & 4.3 & 1.29 & \textbf{0.93} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{tab:fold} gives the result. \textbf{Nothing was lost}: every arm answered every question in both rounds, and every question answered from the archive (33 over both rounds) was answered right. \textbf{It did not pay}: where cached input costs a fiftieth of fresh input, carrying the whole session is cheaper than any way of folding it, because a fold changes the prefix and the cache is paid for again. The first round showed the model reading back whole folds; after \code{recover} was given words to look for, the cost policy under a price list where cached input is a tenth of input came to 0.93 of not folding. So the default stays a reminder by share of the window, and folding is for the session that would not otherwise fit, which is the case we did not measure.
+
+%==============================================================================
+\section{A Multi-Hop Search with a Judge}
+\label{sec:sag}
+
+\subsection{The method, and the port}
+
+SAG2~\cite{sag2} retrieves in rounds. The question's words fetch a pool of 100 passages by BM25. A judge scores each as evidence for the question. The ten best become seeds; their rare words and capitalized names, weighted by rarity and by standing near the question's words, give twenty search terms; each term fetches passages, and the judge scores the new pool with the seeds as context. A second hop does the same, and the last round rescores what earlier rounds judged. No embedding is used. The judge in the paper is a hosted decision model that returns a number per question put to it.
+
+We reimplemented it in Rust as the crate \code{memst-sag}, with its own inverted index, and held the port to the original step by step before changing anything. With a stand-in judge that both programs share, on the three benchmarks of the paper as distributed with HippoRAG~2~\cite{gutierrez2025hipporag2} (MuSiQue~\cite{trivedi2022musique}, 2WikiMultiHopQA~\cite{ho2020constructing}, HotpotQA~\cite{yang2018hotpotqa}; 1{,}000 questions each): the word lists are the same for every one of 58{,}172 texts, including Chinese; the first pools are the same for all 3{,}000 questions, with scores equal to within $6\times10^{-16}$; the terms of every hop, every pool and the final ten in order are the same. The index is built in about a second and a question takes 7 to 8 ms without the judge.
+
+Reading the code also corrected three things we had taken from the paper: every passage in the final ranking was scored in the last round (earlier scores only choose what is rescored); a pruning step is an exact speed-up and not a choice of terms; and the code reorders its first ten against repetition with a determinantal point process~\cite{kulesza2012dpp}, which the paper does not mention.
+
+\subsection{Reproducing the published figures}
+
+% Source: benchmarks/results/sag/sprint32/REPORT.md.
+\begin{table}[t]
+\centering
+\caption{Recall@10 with the judge the paper used, on the same questions as SAG2's published per-question records.}
+\label{tab:repro}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & Questions & Ours & Published \\
+\midrule
+MuSiQue & 1{,}000 & 86.27 & 86.62 \\
+\quad after the first round & & 67.62 & 67.93 \\
+\quad after one hop & & 83.05 & 83.36 \\
+\quad judgments per question & & 330.83 & 331.32 \\
+2WikiMultiHopQA & 1{,}000 & 97.67 & 97.42 \\
+HotpotQA & first 150 & 99.00 & 98.67 \\
+\midrule
+BM25 alone (MuSiQue / 2Wiki / HotpotQA) & 1{,}000 each & \multicolumn{2}{r}{54.50 / 71.63 / 87.00} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{tab:repro} gives the result with Jev 1.13. The remaining gap is the hosted model and not the port. We ran SAG2's own client and loop with every request answered from our journal by its hash: all 120 requests for 40 questions were found, so the two programs send the same bytes. And thirty questions run twice with identical requests shared 8.2 of their ten final passages, the same as against the published run. A published figure for this method should be read as about $\pm 0.5$.
+
+\paragraph{Any chat model as the judge.} On the first hundred MuSiQue questions, \code{deepseek-flash} asked for a number per passage reached 86.33 where Jev reached 87.17 ($-0.83$, \ci{-5.25}{+3.33}); asked for an order it reached 83.00 ($-4.17$, \ci{-8.25}{0.00}). We had expected the order to do better than the number, as the paper reports for a general model; it did worse. The chat judge costs about 68{,}000 input and 35{,}000 output tokens a question, in fourteen requests, against \$0.0043 and a second and a half for the decision model. On this evidence the hosted judge is needed for cost and speed more than for quality.
+
+\paragraph{A journal.} Every answer of a judge is kept on disk under the hash of its request, and a run replays from the journal with no key and no cost. Everything in \cref{sec:gate,sec:why} was worked out that way, and the journal is in the repository.
+
+\subsection{Knowing when to stop, and when it failed}
+\label{sec:gate}
+
+The search returns ten passages and says nothing about them. We asked what it can know, on MuSiQue's even-numbered questions, keeping the odd-numbered ones and all of 2WikiMultiHopQA unseen.
+
+\textbf{Summaries of the judge's scores say little.} The best score, the second best, how many pass a threshold: none tells a complete first ten from an incomplete one better than an area under the curve (AUC) of 0.67, and after the first round none better than 0.56.
+
+\textbf{Asking does.} After each round we put one more question to the judge: do the ten best passages together state every fact needed, with no step missing? Its answer separates complete from incomplete results with AUC 0.87 after the first round and 0.78 after the last, for about \$0.00008 a round.
+
+A \emph{gate} uses that answer twice. At 0.7 or more the search stops and makes no further hop. If it ends below 0.2 the result is marked as lacking, and the memory tools then say in their reply that the results may not be everything. Both thresholds were fixed on the fitting half. \Cref{tab:gate} is the test.
+
+% Source: benchmarks/results/sag/sprint34/REPORT.md (musique-test.json, 2wiki-test.json).
+\begin{table}[t]
+\centering
+\caption{The gate on questions it was not fitted on. ``Every hop'' is the search as published. The lower block counts every question once.}
+\label{tab:gate}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & MuSiQue, 500 unseen & 2Wiki, 1{,}000 \\
+\midrule
+Recall@10, gate / every hop & 85.83 / 86.08 & 97.28 / 97.67 \\
+\quad difference (95\% interval) & $-0.25$ \ci{-0.77}{+0.22} & $-0.40$ \ci{-0.68}{-0.15} \\
+Judgments, share of every hop & 89.1\% & 66.7\% \\
+Questions stopped before the last hop & 101 & 627 \\
+Marked results that are incomplete (all results) & 60.4\% (32.8\%) & 33.8\% (7.4\%) \\
+AUC of ``enough?'' after rounds 1, 2, 3 & 0.85, 0.78, 0.78 & 0.94, 0.91, 0.91 \\
+\midrule
+Answered, and the ten are complete & 55.8\% & 83.8\% \\
+Answered, and they are not & 15.4\% & 2.9\% \\
+Marked as lacking, and they are not complete & 17.4\% & 4.5\% \\
+Marked as lacking, though they are complete & 11.4\% & 8.8\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+All five criteria written beforehand pass. The mark takes about half of the incomplete results out of what is presented as an answer, and takes about a tenth of all questions with them whose results were in fact complete; on 2Wiki, where little is missed, it is wrong two times in three. Whether that trade is worth making depends on what a wrong answer costs, so the library gives the verdict and leaves the choice to the caller.
+
+\paragraph{An order, not a probability.} Within a round the judge's score separates needed passages from the rest with AUC 0.97 to 1.00. As a number it does not hold still: of the passages scored 0.5 or more, 66\% are needed in MuSiQue's first round and 81\% in its last; on 2Wiki, 77\% and 98.5\%. The answer to ``enough?'' behaves the same way: below 0.2 it goes with a complete result in 11\% of MuSiQue's first rounds, 40\% of its last, and 66\% of 2Wiki's last. A threshold is a statement about one judge, one round and one kind of corpus. Two calls with the same request differ by 0.02 on average.
+
+\paragraph{The gate does not carry to conversations.} On the sixty questions of \cref{tab:lme}, with the same thresholds, the gated search gave 80.0\% against 85.0\% \ci{-11.7}{0.0} and saved nothing: of 290 searches, 11 stopped early. We had expected the cost criterion to pass easily; it failed. The judge almost never finds a round of transcript entries ``enough'' at a threshold fitted on encyclopedia passages. The gate is an option and is off.
+
+\subsection{Why passages are missed}
+\label{sec:why}
+
+With the answer key, each needed passage missing from the first ten can be put in one of four classes by what the trace shows happened to it (\cref{tab:why}).
+
+% Source: benchmarks/results/sag/sprint34/REPORT.md.
+\begin{table}[t]
+\centering
+\caption{Needed passages missing from the first ten, every hop made.}
+\label{tab:why}
+\small
+\begin{tabularx}{\textwidth}{@{}Lrrr@{}}
+\toprule
+ & MuSiQue, fit & MuSiQue, test & 2Wiki \\
+\midrule
+Needed passages & 1{,}332 & 1{,}316 & 2{,}567 \\
+Missing from the first ten & 214 & 209 & 78 \\
+\midrule
+\emph{Bridge broke}: never brought in, though a needed passage was a seed & 56\% & 60\% & 97\% \\
+\emph{Judged not needed}: scored below 0.1, or no needed passage was followed & 37\% & 31\% & 1\% \\
+\emph{Outranked}: scored higher, and ten others stood before it & 4\% & 6\% & 1\% \\
+\emph{First-hop miss}: nothing needed in the first pool & 3\% & 3\% & 0\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The search does not fail at its first step, and passages wrongly kept are rare. What fails everywhere is the step from a found passage to the next. For the 119 broken bridges of the fitting half we asked what stood in the way: for 83, a term that links the missing passage to a needed seed existed and was not among the twenty searched (for 37 of those the passage stands in the first five under that term); for 17 a searched term occurs in the passage and it did not come within the pool; 19 share no term with any needed seed, and no choice of terms reaches those. In none was a third hop what was missing. A seed gives hundreds of candidate terms and twenty are searched, chosen by rarity and position, with nothing that knows what the question still needs.
+
+\subsection{Letting the judge choose the terms}
+
+So we put the sixty weightiest candidate terms of a hop to the judge, asked of each whether a passage about it is needed next, and searched the twenty it rated highest, using its answers as an order only. The other variant tried on the fitting questions, forty terms by weight, gained $+0.56$ \ci{-1.56}{+2.67} and was dropped. \Cref{tab:follow} is the test of the first on unseen questions.
+
+% Source: benchmarks/results/sag/sprint35/REPORT.md.
+\begin{table}[t]
+\centering
+\caption{Terms chosen by the judge against terms chosen by weight, 200 unseen questions each, one run. The comparison is with the journaled search on the same questions.}
+\label{tab:follow}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & MuSiQue & 2Wiki \\
+\midrule
+Recall@10, by the judge / by weight & 87.67 / 86.21 & 98.88 / 97.75 \\
+\quad difference (95\% interval) & $+1.46$ \ci{-0.38}{+3.42} & $+1.12$ \ci{+0.25}{+2.12} \\
+All evidence in ten & 69.5\% / 66.0\% & 96.0\% / 93.0\% \\
+Missed: bridge broke & 31 / 46 & 8 / 16 \\
+Missed: judged not needed & 43 / 32 & 0 / 0 \\
+Share of what hops bring in that is needed & 0.30\% / 0.26\% & 0.35\% / 0.34\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The three criteria pass. On MuSiQue the gain passes the threshold it was set at with an interval that includes zero; a fair statement is between no gain and three points, most likely one to two. On 2Wiki half of the broken bridges are mended. Two things temper it. More needed passages now reach the judge, and on MuSiQue it turns down more of them (43 against 32): part of what better terms bring in is lost at the next step. And the yield of a hop stays tiny either way: of about 200 passages the two hops bring in, well under one is needed. The judge pays for false bridges passage by passage, and choosing terms raises the yield by a sixth, not by a factor. It costs about a third more per question.
+
+%==============================================================================
+\section{What Did Not Work}
+
+Collected here because they are spread through the sections above, and because a reader deciding whether to build any of this should see them together.
+
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+\item Asking a model to record its own session: nothing was recorded.
+\item Notes and pages beside transcripts: not shown to help.
+\item Folding a session at the listed prices: dearer than not folding, in every arm.
+\item A chat model asked for an order in place of numbers: worse, against our expectation and the paper's.
+\item Summaries of the judge's scores as a sign of a complete result: close to chance.
+\item The gate on conversations: five points lower, no saving.
+\item Hops on conversations: one question in sixty over the judge alone, at four times the cost.
+\item Forty search terms in place of twenty: no clear gain.
+\end{itemize}
+
+Our expectations, written beforehand, were wrong about as often as they were right, and in both directions: the judge in memory did much better than we wrote, the gate in memory much worse.
+
+%==============================================================================
+\section{Limitations}
+
+\textbf{One hosted judge.} Every figure in \cref{sec:sag} with a judge uses Jev 1.13 through one provider, except one hundred questions with one chat model. No judge that runs on the user's machine was tried: a reranker and the open-weight decision models need a machine to host them. Until that is done, the search sends what it judges to a service, which is a different promise from the rest of \memst, and it is off unless turned on.
+
+\textbf{Small tests of memory.} The memory results rest on sixty questions, one agent model, one grader and one run per setting. A difference of one or two questions between settings is not a finding; the gains over keyword search are, and the ordering among embeddings, the judge and the hops is not established.
+
+\textbf{English encyclopedia questions.} The search was measured on three benchmarks of the same kind. The tokenizer handles Chinese and was checked against the original on Chinese text, and nothing was measured in it.
+
+\textbf{The sizes were not tuned.} The pool, the seeds, the terms and the number of hops are the published ones. Each setting costs about \$3 per thousand questions in new requests, and two were bought. The diagnosis says pool depth matters for 17 of 119 broken bridges; a larger pool was not tried.
+
+\textbf{No check on sameness.} We planned a check that a term followed from a seed names the same thing in the passages it brings, with a probe set of false bridges. The measurements pointed elsewhere and it was not built. The mark of an incomplete result was not used to switch to another method, there being none to switch to.
+
+\textbf{Folding where it is needed.} A session that does not fit its window without folding was not measured, and that is the case folding is for.
+
+\textbf{Who wrote the tests.} The scenarios of the earlier rounds were written by the people who built the system. The later rounds use public benchmarks for that reason.
+
+%==============================================================================
+\section{Reproducing}
+
+The repository holds, for every table: the result files, the criteria as committed before the run, and the report. For \cref{sec:sag} it also holds the journal of every answer the judges gave, in \code{benchmarks/results/sag/}, so that
+\begin{verbatim}
+  cargo run --release -p memst-sag --example bench -- \
+      <data> musique jev out.jsonl --journal <dir> --offline
+\end{verbatim}
+replays the full MuSiQue run with no key and no request, and gives the same rows. The port is compared with SAG2's own code by \code{reference.py} in \code{benchmarks/sag/} and by the example \code{parity.rs} of the crate. The reports are:
+\begin{itemize}[leftmargin=*, itemsep=1pt]
+\item \code{benchmarks/sessions/README.md}, rounds 6 to 15, for \cref{sec:inuse};
+\item \code{benchmarks/results/folding/REPORT.md} for \cref{sec:fold};
+\item \code{REPORT.md} in \code{sprint31}, \code{sprint32}, \code{sprint34} and \code{sprint35} under \code{benchmarks/results/sag/}, for \cref{sec:sag}.
+\end{itemize}
+
+\paragraph{Acknowledgements.} The search is SAG2's, by the Zleap team, and the folding is Penro Loop's, by Xiangjin Xie; both are reimplemented here from their papers and code, with attribution in the repository's \code{NOTICE}. The faults are ours.
+
+\bibliography{memst/cite,new-memst}
+
+\end{document}
