@@ -216,6 +216,8 @@ pub struct Hops {
     pub config: memst_sag::Config,
     /// An entry the judge scored below this is left out; if all are, the first three are given.
     pub floor: f64,
+    /// What the judge has cost since this process began, in dollars, where it says.
+    pub spent: Option<std::sync::Arc<dyn Fn() -> f64 + Send + Sync>>,
 }
 
 /// What a removed transcript entry is replaced with.
@@ -331,13 +333,14 @@ impl MemoryService {
             "search_hops",
             Ok(None),
             Some(format!(
-                "{} entries, {} rounds, {} judgments, {} terms, {} kept{}",
+                "{} entries, {} rounds, {} judgments, {} terms, {} kept{}{}",
                 index.len(),
                 found.trace.hops.len(),
                 found.trace.judgments,
                 terms,
                 best.len(),
-                found.trace.ended.map(|why| format!("; ended early: {why}")).unwrap_or_default()
+                found.trace.ended.map(|why| format!("; ended early: {why}")).unwrap_or_default(),
+                hops.spent.as_ref().map(|spent| format!("; judge cost so far ${:.4}", spent())).unwrap_or_default()
             )),
         );
         let mut slots: Vec<Option<Found>> = candidates.into_iter().map(|(found, _)| Some(found)).collect();

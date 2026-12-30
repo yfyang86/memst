@@ -665,11 +665,20 @@ reached 87.17 on the same 100 questions, at many times the tokens and
 the wait. Not done: a local reranker, open-weight decision models.
 `benchmarks/results/sag/sprint32/REPORT.md`.
 
-**33. Into MemSt** *(planned)*. `memst corpus` for documents; transcripts
-and notes as passages for `memory_read`; adding and removing single
-documents, so that forgetting reaches this index; an as-of filter; the
-trace in the audit log. Done when the sixty LongMemEval-S questions of
-sprint 22 are run with it against keyword and embedding search.
+**33. Into MemSt** *(done)*. `memst mcp --search hops --judge <kind>`
+ranks memory with the hops: notes, pages and transcript entries are
+indexed in memory at each search, so forgetting and `memory_as_of` reach
+it and nothing is kept; a judge that fails or runs out of budget leaves
+plain search; the audit log has the counts of a search and not its terms.
+`memst corpus index|search` does the same for a folder of documents. Off
+by default, because the judge reads what it is asked about. On the sixty
+LongMemEval-S questions: 85.0% against 71.7% by keyword (+13.3, +5.0 to
++23.3) and 83.3% with embeddings, at a cent a question. A run added
+afterwards with the judge and no hops gave 83.3% at a quarter of the
+cost: on these questions the judge's choosing is what helps, not the
+hops. Departure from the plan: a document index is made anew from its
+folder (a second for ten thousand passages) and not edited in place.
+`benchmarks/sessions/README.md`, round 14.
 
 **34. Knowing when it failed** *(planned)*. Per-stage estimators, the
 four kinds of failure, continue / stop / abstain at each hop, judge

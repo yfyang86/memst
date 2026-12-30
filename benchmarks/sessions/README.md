@@ -1168,6 +1168,63 @@ and for a question that asks to count things over many sessions it may
 keep three entries where forty were wanted; `memory_read` over
 transcripts shows up to forty entries and would then show few.
 
+### Round 14 results
+
+One run of each, nothing changed between them
+(`sessions-round14-pilot`, `sessions-round14-hops`,
+`sessions-round14-judge-only`).
+
+The four pilot questions cost $0.042, about a cent each, so the sixty were
+run as planned with two hops and the full pool.
+
+| Search | Judged right | knowledge-update | multi-session | Prompt tokens | Judge cost a question |
+|---|---|---|---|---|---|
+| keyword (round 10) | 71.7% | 25 of 27 | 18 of 27 | 12,411 | |
+| keyword and embeddings (round 11) | 83.3% | 26 of 27 | 24 of 27 | 11,885 | |
+| hops, Jev as judge | **85.0%** | 26 of 27 | 25 of 27 | 7,204 | $0.0099 |
+| Jev as judge, no hops (added afterwards) | 83.3% | 26 of 27 | 24 of 27 | 5,342 | $0.0025 |
+
+The six abstention questions are wrong in every row, as before: the agent
+answers from something near instead of saying it does not know.
+
+- **H1: pass.** 85.0% against 71.7%: +13.3 points (95% interval +5.0 to
+  +23.3). Eight questions right that were wrong by keyword, none the other
+  way.
+- **H2: pass.** $0.59 for the sixty, $0.0235 for the dearest question,
+  limit $0.08; no search fell back.
+
+Against round 11 (embeddings): +1.7 points (−3.3 to +6.7); two questions
+gained, one lost. No difference that sixty questions can show. The hops
+run needs no vectors: round 11 spent five and a half minutes embedding
+each history, this spends 4.7 seconds a question in all, 4.7 searches and
+514 judgments.
+
+**What we expected and what happened.** H1 was expected to pass "by a
+little" and the result to stay below round 11's. It passed by thirteen
+points and is level with round 11. The fear that the judge would keep too
+few entries for questions that count over many sessions did not come
+true: multi-session questions gained most (18 to 25 of 27). In the pilot's
+eighteen searches the judge kept 2.4 entries on average where keyword
+search returns up to forty, and the agent read 7,200 prompt tokens where
+it had read 12,400.
+
+**The gain is the judge, not the hops.** That suggested the hops might not
+be what helps, so one more run was made, not planned beforehand: the same
+judge with no hops, so that it only chooses among the entries the words
+found. 83.3%, against 85.0% with hops: −1.7 points (−8.3 to +3.3), one
+question, at a quarter of the cost and 138 judgments in place of 514.
+This run was chosen after seeing the first, so it is a description and
+not a test. It agrees with what was written beforehand about these
+questions: they seldom need an entry that is reached only through
+another. For memory, then, what the method brings is a reader that says
+which of the found entries are needed; whether to hop at all is a
+decision to make per question, which is sprint 34's subject.
+
+Not measured: a chat model as the judge here; the hops together with
+embeddings for the first search; anything beyond these sixty questions,
+one model and one run each (the agent's answers vary between runs, and so
+does the judge).
+
 ## Limits
 
 The second runs of both rounds were made on the scenarios the fixes were

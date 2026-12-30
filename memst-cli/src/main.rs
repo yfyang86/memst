@@ -145,6 +145,11 @@ enum Command {
         #[arg(long = "search", global = true, env = "MEMST_SEARCH", default_value = "plain")]
         memory_search: String,
 
+        /// With `--search hops`: how many hops after the first search, 0 to 2.
+        /// At 0 the judge only chooses among what the words found.
+        #[arg(long = "search-hops", global = true, env = "MEMST_SEARCH_HOPS", default_value_t = 2)]
+        search_hops: usize,
+
         #[command(flatten)]
         judge: corpus::JudgeOptions,
 
@@ -1210,11 +1215,11 @@ fn main() -> Result<()> {
 
         Command::Corpus { command } => corpus::run(command)?,
 
-        Command::Mcp { owner, memory_embedder, memory_search, judge, command } => {
+        Command::Mcp { owner, memory_embedder, memory_search, search_hops, judge, command } => {
             let hops = match memory_search.as_str() {
                 "plain" => None,
-                "hops" => match corpus::select_judge(judge)? {
-                    Some(make) => Some(memst_mcp::service::Hops { judge: make, config: memst_sag::Config::default(), floor: 0.1 }),
+                "hops" => match corpus::select_judge_and_cost(judge)? {
+                    Some((make, spent)) => Some(memst_mcp::service::Hops { judge: make, config: memst_sag::Config { hops: (*search_hops).min(2), ..memst_sag::Config::default() }, floor: 0.1, spent: Some(spent) }),
                     None => anyhow::bail!("--search hops needs a judge: --judge jev, chat-number or chat-order"),
                 },
                 other => anyhow::bail!("unknown search '{other}' (expected plain or hops)"),

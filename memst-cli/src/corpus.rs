@@ -72,6 +72,12 @@ pub type MakeJudge = Arc<dyn Fn() -> Box<dyn Judge> + Send + Sync>;
 /// key in, any placeholder does. `MEMST_JUDGE_BUDGET` (dollars) stops new requests once a judge
 /// that reports its cost has cost that much in this process.
 pub fn select_judge(options: &JudgeOptions) -> Result<Option<MakeJudge>> {
+    Ok(select_judge_and_cost(options)?.map(|(make, _)| make))
+}
+
+/// As [`select_judge`], with a way to ask what the judge has cost so far.
+#[allow(clippy::type_complexity)]
+pub fn select_judge_and_cost(options: &JudgeOptions) -> Result<Option<(MakeJudge, Arc<dyn Fn() -> f64 + Send + Sync>)>> {
     let key = std::env::var("MEMST_JUDGE_KEY").unwrap_or_else(|_| "none".to_string());
     let mut service = Service::new(None)?;
     // A bound on what this process may spend on a judge that reports its cost.
@@ -84,7 +90,8 @@ pub fn select_judge(options: &JudgeOptions) -> Result<Option<MakeJudge>> {
         let judge = Chat::new(service.clone(), &url, &model, &key, form);
         Arc::new(move || Box::new(judge.clone()))
     };
-    Ok(match options.kind.as_str() {
+    let counted = service.clone();
+    let made: Option<MakeJudge> = match options.kind.as_str() {
         "none" => None,
         "jev" => {
             let judge = match (&options.url, &options.model) {
@@ -96,7 +103,8 @@ pub fn select_judge(options: &JudgeOptions) -> Result<Option<MakeJudge>> {
         "chat-number" => Some(chat(Form::Number)),
         "chat-order" => Some(chat(Form::Order)),
         other => bail!("unknown judge '{other}' (expected none, jev, chat-number or chat-order)"),
-    })
+    };
+    Ok(made.map(|make| (make, Arc::new(move || counted.usage().cost) as Arc<dyn Fn() -> f64 + Send + Sync>)))
 }
 
 fn is_hidden(path: &Path) -> bool {

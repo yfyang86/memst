@@ -23,6 +23,7 @@ fn accepting(words: &'static [&'static str], seen: Arc<AtomicUsize>) -> Hops {
         }),
         config: Config { pool: 4, seeds: 2, ..Config::default() },
         floor: 0.1,
+        spent: None,
     }
 }
 
@@ -79,6 +80,7 @@ fn what_was_forgotten_is_not_found_and_not_shown_to_the_judge() {
         }),
         config: Config::default(),
         floor: 0.1,
+        spent: None,
     };
     let memory = open(dir.path()).with_hops(hops);
     said(&memory);
@@ -97,6 +99,7 @@ fn a_judge_that_fails_leaves_plain_search_and_a_line_in_the_log() {
         judge: Arc::new(|| Box::new(|_: &str, _: &[&Passage], _: &[Evidence]| -> anyhow::Result<Vec<f64>> { anyhow::bail!("the judge is away") })),
         config: Config::default(),
         floor: 0.1,
+        spent: None,
     };
     let memory = open(dir.path()).with_hops(hops);
     said(&memory);
@@ -112,4 +115,40 @@ fn when_the_judge_accepts_nothing_a_few_entries_still_come_back() {
     let memory = open(dir.path()).with_hops(accepting(&["nothing has this"], Arc::new(AtomicUsize::new(0))));
     said(&memory);
     assert_eq!(texts(&memory, "my sister and the garden fence").len(), 3);
+}
+
+#[test]
+fn the_past_is_searched_as_it_stood_and_without_what_was_forgotten_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let shown = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let kept = shown.clone();
+    let hops = Hops {
+        judge: Arc::new(move || {
+            let kept = kept.clone();
+            Box::new(move |_: &str, candidates: &[&Passage], _: &[Evidence]| {
+                kept.lock().unwrap().extend(candidates.iter().map(|p| p.content.clone()));
+                Ok(vec![0.9; candidates.len()])
+            })
+        }),
+        config: Config::default(),
+        floor: 0.1,
+        spent: None,
+    };
+    let memory = open(dir.path()).with_hops(hops);
+    let pause = || std::thread::sleep(std::time::Duration::from_millis(1100));
+    let deploys = memory.write("The team deploys on Thursdays.", "semantic", &[]).unwrap().id;
+    let door = memory.write("The door code for the team room is 48151.", "semantic", &[]).unwrap().id;
+    pause();
+    let then = chrono::Utc::now();
+    pause();
+    memory.update(deploys, "The team deploys on Mondays.").unwrap();
+    memory.forget(door).unwrap();
+
+    let past = memory.search_as_of("When does the team deploy?", then, 10).unwrap().unwrap();
+    let bodies: Vec<_> = past.notes.iter().map(|n| n.body.as_str()).collect();
+    assert_eq!(bodies, ["The team deploys on Thursdays."]);
+    let seen = shown.lock().unwrap();
+    assert!(seen.iter().any(|t| t.contains("Thursdays")) && !seen.iter().any(|t| t.contains("Mondays")));
+    // Forgetting reaches the past: the judge is not shown what was forgotten since.
+    assert!(!seen.iter().any(|t| t.contains("48151")), "{seen:?}");
 }

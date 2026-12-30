@@ -334,6 +334,67 @@ removed when its text is forgotten, at once. Whether search by meaning
 improves answers has not yet been measured (`benchmarks/sessions`, round
 11).
 
+## Search in several hops
+
+A question may need an entry that shares no word with it and is reached
+only through another: "what does my sister's partner do?" needs the entry
+that names the partner, and then the one about a luthier in Cremona. With
+a judge, search goes on from what it finds:
+
+```bash
+export MEMST_JUDGE_KEY=...   # the judge's key; never in a file under the store
+memst --store ~/.memst mcp --owner alice --search hops --judge jev serve
+```
+
+It searches by word, shows the best entries to the judge, takes the rare
+words and names of those the judge says are needed, searches for them, and
+does so once more: at most two hops and three rounds of judging. Entries
+the judge scored below 0.1 are left out; if it refused all of them, the
+first three are still given. The method is SAG2's (`memst-sag`, see
+`NOTICE`).
+
+| Option | |
+|---|---|
+| `--search plain\|hops` (`MEMST_SEARCH`) | `plain` is the default: keyword, and meaning with an embedder |
+| `--judge jev\|chat-number\|chat-order` (`MEMST_JUDGE`) | `jev` is the hosted decision model SAG2 was measured with, at OpenRouter; the chat forms ask any chat model for a number per entry, or for an order |
+| `--judge-url`, `--judge-model` | where the judge is, if not the default for its kind |
+| `--search-hops 0\|1\|2` (`MEMST_SEARCH_HOPS`) | at 0 the judge only chooses among what the words found |
+| `MEMST_JUDGE_BUDGET` | dollars; once a judge that reports its cost has cost that much in this process, search is plain |
+
+**The judge reads your memory.** Every entry it is asked about is sent to
+the service that runs it. That is a different promise from the rest of
+this server, which sends nothing anywhere, and it is why the option is off
+unless you turn it on. With `--embedder` as well, the hops take
+precedence and the vectors are not used.
+
+Nothing of this search is kept. The entries are indexed in memory as they
+stand at each search (a few milliseconds for a history of 500 entries),
+so an entry that was forgotten is not there to be found or to be shown to
+the judge, and `memory_as_of` searches the past state the same way. If the
+judge fails or the budget is used up, the search is made plainly and the
+audit log says so. The audit log gets the counts of each search (entries,
+rounds, judgments, terms, cost), and not its terms, which are words out of
+memory.
+
+On sixty LongMemEval-S questions an agent with these tools was right on
+85.0% with the hops, against 71.7% by keyword and 83.3% with embeddings,
+at about a cent a question. With the judge and no hops it was right on
+83.3% at a quarter of a cent: on these questions the gain is the judge
+choosing among what the words found, and the hops add nothing that sixty
+questions can show (`benchmarks/sessions`, round 14).
+
+For a folder of documents there is `memst corpus`:
+
+```bash
+memst corpus index docs/ --out docs.sag           # no model; run it again after changes
+memst corpus search docs.sag "who signs off a release?" --judge jev --trace
+```
+
+Without `--judge` it gives the keyword order and nothing leaves the
+machine. Indexing again makes the index anew from the folder, so nothing
+of a removed file stays in it, and says what was added, removed and
+changed.
+
 ## What the offline pass is shown
 
 A pass reads the transcript since its last run, up to a budget, beside the
