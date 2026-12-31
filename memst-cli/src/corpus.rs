@@ -60,7 +60,8 @@ pub enum CorpusCommand {
 pub struct JudgeOptions {
     /// Who says which passages are needed: `none` (BM25 order, nothing leaves this machine),
     /// `jev` (the hosted decision model SAG2 was measured with, at OpenRouter), `chat-number`
-    /// or `chat-order` (a chat model, asked for a number per passage or for an order).
+    /// or `chat-order` (a chat model, asked for a number per passage or for an order), `embed`
+    /// (an embedding model: an order by nearness of meaning, not a judgment).
     /// A judge other than `none` sends the passages it is shown to that service.
     #[arg(long = "judge", env = "MEMST_JUDGE", default_value = "none")]
     pub kind: String,
@@ -77,6 +78,10 @@ pub struct JudgeOptions {
     /// Text added to the end of a chat judge's instructions, e.g. `/no_think` for Qwen3.
     #[arg(long = "judge-suffix", env = "MEMST_JUDGE_SUFFIX", default_value = "")]
     pub suffix: String,
+    /// How many passages a chat judge is shown in one request when it gives a number for each.
+    /// A small model judges better with few.
+    #[arg(long = "judge-per-request", env = "MEMST_JUDGE_PER_REQUEST", default_value_t = 25)]
+    pub per_request: usize,
 }
 
 /// Something that makes a judge for one search, or `None` for "none".
@@ -102,7 +107,8 @@ pub fn select_judge_and_cost(options: &JudgeOptions) -> Result<Option<(MakeJudge
     let chat = |form: Form| -> MakeJudge {
         let url = options.url.clone().unwrap_or_else(|| "https://api.deepseek.com/chat/completions".to_string());
         let model = options.model.clone().unwrap_or_else(|| "deepseek-chat".to_string());
-        let judge = Chat::new(service.clone(), &url, &model, &key, form).with_reply(reply).with_suffix(&options.suffix);
+        let mut judge = Chat::new(service.clone(), &url, &model, &key, form).with_reply(reply).with_suffix(&options.suffix);
+        judge.per_request = options.per_request.max(1);
         Arc::new(move || Box::new(judge.clone()))
     };
     let counted = service.clone();
@@ -117,7 +123,13 @@ pub fn select_judge_and_cost(options: &JudgeOptions) -> Result<Option<(MakeJudge
         }
         "chat-number" => Some(chat(Form::Number)),
         "chat-order" => Some(chat(Form::Order)),
-        other => bail!("unknown judge '{other}' (expected none, jev, chat-number or chat-order)"),
+        // An embedding model ranks by nearness of meaning; it needs its address and model named.
+        "embed" => {
+            let (Some(url), Some(model)) = (&options.url, &options.model) else { bail!("--judge embed needs --judge-url (an /embeddings address) and --judge-model") };
+            let judge = memst_sag::judge::Embedding::new(service.clone(), url, model, &key);
+            Some(Arc::new(move || Box::new(judge.clone())))
+        }
+        other => bail!("unknown judge '{other}' (expected none, jev, embed, chat-number or chat-order)"),
     };
     Ok(made.map(|make| (make, Arc::new(move || counted.usage().cost) as Arc<dyn Fn() -> f64 + Send + Sync>)))
 }

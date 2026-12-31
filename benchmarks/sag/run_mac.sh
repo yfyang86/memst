@@ -28,7 +28,11 @@
 #   LOCAL_MODEL   the model name your local server knows, e.g. qwen2.5:14b
 #   LOCAL_URL     its chat completions address (default http://localhost:11434/v1/chat/completions)
 #   LOCAL_LIMIT   how many MuSiQue questions for the local judge (default 100; try 10 first)
-#   LOCAL_FORM    chat-number (default) or chat-order
+#   LOCAL_FORM    chat-number (default), chat-order, or embed (rank with EMBED_MODEL: no chat
+#                 model is asked; LOCAL_MODEL is not needed)
+#   LOCAL_PER_REQUEST  passages per request for chat-number (default 25; a small model judges
+#                 better with 5, or with 1 at many more requests)
+#   LOCAL_OFFSET  the first question (default 0), to run questions the settings were not tried on
 #   LOCAL_REPLY   how the server is told to reply: json-schema (default here; LM Studio,
 #                 llama.cpp, Ollama), json-object (DeepSeek, OpenAI) or text
 #   LOCAL_SUFFIX  text added to the judge's instructions, e.g. /no_think for Qwen3 (a model
@@ -57,6 +61,8 @@ LOCAL_FORM=${LOCAL_FORM:-chat-number}
 LOCAL_WORKERS=${LOCAL_WORKERS:-2}
 LOCAL_REPLY=${LOCAL_REPLY:-json-schema}
 LOCAL_SUFFIX=${LOCAL_SUFFIX:-}
+LOCAL_PER_REQUEST=${LOCAL_PER_REQUEST:-25}
+LOCAL_OFFSET=${LOCAL_OFFSET:-0}
 EMBED_URL=${EMBED_URL:-${LOCAL_URL%/chat/completions}/embeddings}
 AGENT_MODEL=${AGENT_MODEL:-deepseek-flash}
 WORKERS=${WORKERS:-$( (sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4) | head -1)}
@@ -220,19 +226,42 @@ fi
 
 if wants local; then
     say "a judge on this machine"
-    probe
     [ -x "$BENCH" ] || fail "no $BENCH: run the build step"
-    grep -q -a "json-schema" "$BENCH" || fail "$BENCH is older than this script: run STEPS=build first"
-    tag=$(printf '%s' "$LOCAL_MODEL" | tr -c 'A-Za-z0-9._-' '_')
+    grep -q -a "no vector for the question" "$BENCH" || fail "$BENCH is older than this script: run STEPS=build first"
+    [ -s "$DATA/musique.json" ] || fail "no $DATA/musique.json: run the data step"
+    if [ "$LOCAL_FORM" = embed ]; then
+        [ -n "${EMBED_MODEL:-}" ] || fail "LOCAL_FORM=embed needs EMBED_MODEL (and EMBED_URL if it is not $EMBED_URL)"
+        url=$EMBED_URL; model=$EMBED_MODEL; extra=()
+        tag=$(printf '%s' "$EMBED_MODEL" | tr -c 'A-Za-z0-9._-' '_')
+        echo "embedding model $model at $url, $LOCAL_LIMIT questions from $LOCAL_OFFSET"
+    else
+        probe
+        url=$LOCAL_URL; model=$LOCAL_MODEL
+        extra=(--reply "$LOCAL_REPLY" --per-request "$LOCAL_PER_REQUEST")
+        [ -z "$LOCAL_SUFFIX" ] || extra+=(--suffix "$LOCAL_SUFFIX")
+        tag=$(printf '%s' "$LOCAL_MODEL" | tr -c 'A-Za-z0-9._-' '_')
+        [ "$LOCAL_PER_REQUEST" = 25 ] || tag="$tag-per$LOCAL_PER_REQUEST"
+        echo "model $model at $url, $LOCAL_LIMIT questions from $LOCAL_OFFSET, as $LOCAL_FORM, $LOCAL_PER_REQUEST passages a request, reply as $LOCAL_REPLY${LOCAL_SUFFIX:+, with $LOCAL_SUFFIX}"
+    fi
     rows="$OUT/musique-$LOCAL_FORM-$tag.jsonl"
-    echo "model $LOCAL_MODEL at $LOCAL_URL, $LOCAL_LIMIT questions, as $LOCAL_FORM, reply as $LOCAL_REPLY${LOCAL_SUFFIX:+, with $LOCAL_SUFFIX}"
     echo "rows: $rows (an interrupted run continues from them)"
     started=$(date +%s)
-    "$BENCH" "$DATA" musique "$LOCAL_FORM" "$rows" --limit "$LOCAL_LIMIT" --workers "$LOCAL_WORKERS" \
-        --journal "$OUT/journal-$tag" --url "$LOCAL_URL" --model "$LOCAL_MODEL" \
-        --reply "$LOCAL_REPLY" ${LOCAL_SUFFIX:+--suffix "$LOCAL_SUFFIX"} | tail -1 | tee "$OUT/musique-$LOCAL_FORM-$tag.summary"
+    "$BENCH" "$DATA" musique "$LOCAL_FORM" "$rows" --limit "$LOCAL_LIMIT" --offset "$LOCAL_OFFSET" --workers "$LOCAL_WORKERS" \
+        --journal "$OUT/journal-$tag" --url "$url" --model "$model" "${extra[@]+"${extra[@]}"}" | tail -1 | tee "$OUT/musique-$LOCAL_FORM-$tag.summary"
     echo "minutes: $(( ($(date +%s) - started) / 60 ))"
     score "$rows"
+    # The hosted judge on the same questions, from the committed run.
+    python3 - "$rows" benchmarks/results/sag/sprint32/musique-jev.jsonl <<'PY'
+import json, sys
+load = lambda p: {r["question_index"]: r for r in map(json.loads, filter(str.strip, open(p)))}
+ours, jev = load(sys.argv[1]), load(sys.argv[2])
+same = [i for i in ours if i in jev]
+if same:
+    mean = lambda rows, f: 100 * sum(f(rows[i]) for i in same) / len(same)
+    print(f"on the same {len(same)} questions: here {mean(ours, lambda r: r['metrics']['Recall@10']):.2f}"
+          f" | Jev {mean(jev, lambda r: r['metrics']['Recall@10']):.2f}"
+          f" | BM25 alone {mean(jev, lambda r: r['stages']['bm25']['Recall@10']):.2f}")
+PY
     cat <<'NOTE'
 To compare, on the first hundred MuSiQue questions: Jev 87.17, deepseek-flash by number
 86.33 and by order 83.00, BM25 alone about 54.
