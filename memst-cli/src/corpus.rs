@@ -70,6 +70,13 @@ pub struct JudgeOptions {
     /// The judge's model name, if not the default for its kind.
     #[arg(long = "judge-model", env = "MEMST_JUDGE_MODEL")]
     pub model: Option<String>,
+    /// How a chat judge is told to reply: `json-object` (DeepSeek, OpenAI), `json-schema`
+    /// (LM Studio and other servers that hold a local model to a schema) or `text`.
+    #[arg(long = "judge-reply", env = "MEMST_JUDGE_REPLY", default_value = "json-object")]
+    pub reply: String,
+    /// Text added to the end of a chat judge's instructions, e.g. `/no_think` for Qwen3.
+    #[arg(long = "judge-suffix", env = "MEMST_JUDGE_SUFFIX", default_value = "")]
+    pub suffix: String,
 }
 
 /// Something that makes a judge for one search, or `None` for "none".
@@ -91,10 +98,11 @@ pub fn select_judge_and_cost(options: &JudgeOptions) -> Result<Option<(MakeJudge
     if let Some(dollars) = std::env::var("MEMST_JUDGE_BUDGET").ok().and_then(|v| v.parse::<f64>().ok()) {
         service = service.with_budget(dollars);
     }
+    let reply = memst_sag::judge::Reply::named(&options.reply)?;
     let chat = |form: Form| -> MakeJudge {
         let url = options.url.clone().unwrap_or_else(|| "https://api.deepseek.com/chat/completions".to_string());
         let model = options.model.clone().unwrap_or_else(|| "deepseek-chat".to_string());
-        let judge = Chat::new(service.clone(), &url, &model, &key, form);
+        let judge = Chat::new(service.clone(), &url, &model, &key, form).with_reply(reply).with_suffix(&options.suffix);
         Arc::new(move || Box::new(judge.clone()))
     };
     let counted = service.clone();

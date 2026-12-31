@@ -14,7 +14,7 @@ mod chat;
 mod decision;
 mod service;
 
-pub use chat::{Chat, Form};
+pub use chat::{read_reply, Chat, Form, Reply};
 pub use decision::Decision;
 pub use service::{Service, Usage};
 
