@@ -13,14 +13,28 @@
 #   journal  unpack the journal of every answer the hosted judge gave
 #   replay   MuSiQue and 2WikiMultiHopQA from the journal; must match the committed runs
 #   local    a judge on this machine: needs LOCAL_MODEL (and LOCAL_URL if not Ollama's)
+#   probe    one small request to the local server, to see that it answers in the form asked
+#            (the local and memory steps run it first by themselves)
 #   memory   the sixty LongMemEval-S questions with that judge: needs LOCAL_MODEL,
 #            MEMST_LLM_API_KEY for the agent's model, and the LongMemEval-S file
+#   embed    the same sixty questions searched by meaning with an embedding model on this
+#            machine, no judge: needs EMBED_MODEL (and EMBED_URL), and MEMST_LLM_API_KEY
+#
+# With LM Studio and a Qwen3 model:
+#   STEPS=local LOCAL_MODEL=qwen3-14b LOCAL_URL=http://<host>:<port>/v1/chat/completions \
+#       LOCAL_SUFFIX=/no_think LOCAL_LIMIT=10 benchmarks/sag/run_mac.sh
 #
 # Settings (environment):
 #   LOCAL_MODEL   the model name your local server knows, e.g. qwen2.5:14b
 #   LOCAL_URL     its chat completions address (default http://localhost:11434/v1/chat/completions)
 #   LOCAL_LIMIT   how many MuSiQue questions for the local judge (default 100; try 10 first)
 #   LOCAL_FORM    chat-number (default) or chat-order
+#   LOCAL_REPLY   how the server is told to reply: json-schema (default here; LM Studio,
+#                 llama.cpp, Ollama), json-object (DeepSeek, OpenAI) or text
+#   LOCAL_SUFFIX  text added to the judge's instructions, e.g. /no_think for Qwen3 (a model
+#                 that thinks before each of fourteen requests a question is very slow)
+#   EMBED_MODEL   an embedding model the local server serves, e.g. text-embedding-qwen3-emb-4b
+#   EMBED_URL     its address (default: LOCAL_URL with /embeddings in place of /chat/completions)
 #   WORKERS       parallel questions for the replay (default: the number of cores)
 #   LOCAL_WORKERS parallel questions for the local judge (default 2)
 #   OUT           where results go (default benchmarks/results/sag/mac)
@@ -41,6 +55,9 @@ LOCAL_URL=${LOCAL_URL:-http://localhost:11434/v1/chat/completions}
 LOCAL_LIMIT=${LOCAL_LIMIT:-100}
 LOCAL_FORM=${LOCAL_FORM:-chat-number}
 LOCAL_WORKERS=${LOCAL_WORKERS:-2}
+LOCAL_REPLY=${LOCAL_REPLY:-json-schema}
+LOCAL_SUFFIX=${LOCAL_SUFFIX:-}
+EMBED_URL=${EMBED_URL:-${LOCAL_URL%/chat/completions}/embeddings}
 AGENT_MODEL=${AGENT_MODEL:-deepseek-flash}
 WORKERS=${WORKERS:-$( (sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4) | head -1)}
 BENCH=target/release/examples/bench
@@ -84,6 +101,53 @@ if differ:
 sys.exit(1 if missing or differ else 0)
 PY
 }
+
+# One small request in the form the judge will use. Stops with the server's own message if it
+# refuses, and says whether the reply could be read and whether the model thought first.
+probe() {
+    [ -n "${LOCAL_MODEL:-}" ] || fail "set LOCAL_MODEL to the model your local server serves (and LOCAL_URL if it is not $LOCAL_URL)"
+    python3 - "$LOCAL_URL" "$LOCAL_MODEL" "$LOCAL_REPLY" "$LOCAL_SUFFIX" <<'PY' || fail "the local server did not give a usable reply; nothing was run"
+import json, re, sys, time, urllib.request, urllib.error
+url, model, reply, suffix = sys.argv[1:5]
+body = {"model": model, "temperature": 0, "messages": [
+    {"role": "system", "content": 'You judge passages. Answer with one JSON object: {"scores": {"<id>": <number from 0 to 1>, ...}} with every candidate id.' + suffix},
+    {"role": "user", "content": 'state: {"question": "Where was Maria Keller born?"}\n\ncandidates: [{"id": 1, "title": "Maria Keller", "passage": "Maria Keller was born in Bremen."}, {"id": 2, "title": "Bread", "passage": "Bread is baked from flour."}]'}]}
+if reply == "json-object":
+    body["response_format"] = {"type": "json_object"}
+elif reply == "json-schema":
+    each = {"1": {"type": "number"}, "2": {"type": "number"}}
+    body["response_format"] = {"type": "json_schema", "json_schema": {"name": "judgment", "strict": True, "schema": {"type": "object", "properties": {"scores": {"type": "object", "properties": each, "required": ["1", "2"], "additionalProperties": False}}, "required": ["scores"], "additionalProperties": False}}}
+started = time.time()
+try:
+    request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", "Authorization": "Bearer none"})
+    answer = json.load(urllib.request.urlopen(request, timeout=600))
+except urllib.error.HTTPError as error:
+    print(f"the server answered {error.code}: {error.read().decode(errors='replace')[:400]}")
+    print("try LOCAL_REPLY=json-schema, json-object or text")
+    sys.exit(1)
+except Exception as error:
+    print(f"no answer from {url}: {error}")
+    sys.exit(1)
+text = answer["choices"][0]["message"].get("content") or ""
+thought = len("".join(re.findall(r"<think>(.*?)</think>", text, re.S)).strip()) + len(answer["choices"][0]["message"].get("reasoning_content") or "")
+rest = text.rsplit("</think>", 1)[-1]
+try:
+    scores = json.loads(rest[rest.index("{"):rest.rindex("}") + 1])["scores"]
+    scores = {str(k): float(v) for k, v in scores.items()}
+except Exception:
+    print(f"the reply could not be read as scores: {text[:300]!r}")
+    sys.exit(1)
+print(f"probe: {time.time() - started:.1f} s, reply as {reply}, scores {scores}"
+      + (f"; the model thought first ({thought} characters): set LOCAL_SUFFIX=/no_think if it is a Qwen3 model" if thought else ""))
+if not (scores.get("1", 0) > scores.get("2", 1)):
+    print("note: it did not score the passage that answers the question above the one about bread")
+PY
+}
+
+if wants probe; then
+    say "probe"
+    probe
+fi
 
 if wants build; then
     say "build"
@@ -156,38 +220,67 @@ fi
 
 if wants local; then
     say "a judge on this machine"
-    [ -n "${LOCAL_MODEL:-}" ] || fail "set LOCAL_MODEL to the model your local server serves (and LOCAL_URL if it is not $LOCAL_URL)"
+    probe
     [ -x "$BENCH" ] || fail "no $BENCH: run the build step"
+    grep -q -a "json-schema" "$BENCH" || fail "$BENCH is older than this script: run STEPS=build first"
     tag=$(printf '%s' "$LOCAL_MODEL" | tr -c 'A-Za-z0-9._-' '_')
     rows="$OUT/musique-$LOCAL_FORM-$tag.jsonl"
-    echo "model $LOCAL_MODEL at $LOCAL_URL, $LOCAL_LIMIT questions, as $LOCAL_FORM"
+    echo "model $LOCAL_MODEL at $LOCAL_URL, $LOCAL_LIMIT questions, as $LOCAL_FORM, reply as $LOCAL_REPLY${LOCAL_SUFFIX:+, with $LOCAL_SUFFIX}"
     echo "rows: $rows (an interrupted run continues from them)"
     started=$(date +%s)
     "$BENCH" "$DATA" musique "$LOCAL_FORM" "$rows" --limit "$LOCAL_LIMIT" --workers "$LOCAL_WORKERS" \
-        --journal "$OUT/journal-$tag" --url "$LOCAL_URL" --model "$LOCAL_MODEL" | tail -1 | tee "$OUT/musique-$LOCAL_FORM-$tag.summary"
+        --journal "$OUT/journal-$tag" --url "$LOCAL_URL" --model "$LOCAL_MODEL" \
+        --reply "$LOCAL_REPLY" ${LOCAL_SUFFIX:+--suffix "$LOCAL_SUFFIX"} | tail -1 | tee "$OUT/musique-$LOCAL_FORM-$tag.summary"
     echo "minutes: $(( ($(date +%s) - started) / 60 ))"
     score "$rows"
     cat <<'NOTE'
 To compare, on the first hundred MuSiQue questions: Jev 87.17, deepseek-flash by number
 86.33 and by order 83.00, BM25 alone about 54.
-A reply that cannot be read does not stop the run: its passages count as not needed. If
-recall@10 is near BM25's, open a file under the journal folder and look at what the model wrote.
+A reply that cannot be read does not stop the run: its passages count as not needed, and it is
+counted as "unread_replies" in the line above. A request is about 5,000 tokens and can pass
+10,000: the server's context length for the model should be 16,000 or more.
 NOTE
 fi
 
 if wants memory; then
     say "memory: sixty LongMemEval-S questions with the local judge, no hops"
-    [ -n "${LOCAL_MODEL:-}" ] || fail "set LOCAL_MODEL"
+    probe
     [ -n "${MEMST_LLM_API_KEY:-}" ] || fail "set MEMST_LLM_API_KEY for the agent's model ($AGENT_MODEL)"
     LME=third/longmemeval/longmemeval_s_cleaned.json
     [ -s "$LME" ] || fail "no $LME (see benchmarks/harness/README.md for the download)"
     grep -q "Round 16" benchmarks/sessions/README.md || fail "write the criterion and what you expect as 'Round 16' in benchmarks/sessions/README.md first, as every round has"
     MEMST_JUDGE_URL=$LOCAL_URL MEMST_JUDGE_MODEL=$LOCAL_MODEL MEMST_JUDGE_KEY=${MEMST_JUDGE_KEY:-none} \
+    MEMST_JUDGE_REPLY=$LOCAL_REPLY MEMST_JUDGE_SUFFIX=$LOCAL_SUFFIX \
     python3 -m benchmarks.sessions.lme --data "$LME" --memst target/release/memst --model "$AGENT_MODEL" \
         --workers "$LOCAL_WORKERS" --search hops --search-hops 0 --judge "$LOCAL_FORM" \
         --compare benchmarks/results/sessions-round14-judge-only/answers.jsonl \
         --out benchmarks/results/sessions-round16-local-judge
     echo "To compare: 83.3% with Jev and no hops, 83.3% with embeddings, 71.7% by keyword."
+fi
+
+if wants embed; then
+    say "memory: sixty LongMemEval-S questions searched by meaning with a local embedding model"
+    [ -n "${EMBED_MODEL:-}" ] || fail "set EMBED_MODEL to the embedding model your local server serves (and EMBED_URL if it is not $EMBED_URL)"
+    [ -n "${MEMST_LLM_API_KEY:-}" ] || fail "set MEMST_LLM_API_KEY for the agent's model ($AGENT_MODEL)"
+    LME=third/longmemeval/longmemeval_s_cleaned.json
+    [ -s "$LME" ] || fail "no $LME (see benchmarks/harness/README.md for the download)"
+    python3 - "$EMBED_URL" "$EMBED_MODEL" <<'PY' || fail "the embedding server did not answer"
+import json, sys, urllib.request
+request = urllib.request.Request(sys.argv[1], json.dumps({"model": sys.argv[2], "input": ["a first sentence", "a second one"]}).encode(), {"Content-Type": "application/json", "Authorization": "Bearer none"})
+try:
+    data = json.load(urllib.request.urlopen(request, timeout=120))["data"]
+except Exception as error:
+    print(f"no vectors from {sys.argv[1]}: {error}"); sys.exit(1)
+print(f"embedding probe: {len(data)} vectors of {len(data[0]['embedding'])} numbers")
+PY
+    grep -q "Round 17" benchmarks/sessions/README.md || fail "write the criterion and what you expect as 'Round 17' in benchmarks/sessions/README.md first, as every round has"
+    tag=$(printf '%s' "$EMBED_MODEL" | tr -c 'A-Za-z0-9._-' '_')
+    MEMST_EMBEDDING_API_URL=$EMBED_URL MEMST_EMBEDDING_MODEL=$EMBED_MODEL \
+    python3 -m benchmarks.sessions.lme --data "$LME" --memst target/release/memst --model "$AGENT_MODEL" \
+        --workers "$LOCAL_WORKERS" --embedder http \
+        --compare benchmarks/results/sessions-round11-embeddings-full/answers.jsonl \
+        --out "benchmarks/results/sessions-round17-embed-$tag"
+    echo "To compare: 83.3% with BGE-M3 (round 11), 71.7% by keyword."
 fi
 
 say "done: $STEPS"
