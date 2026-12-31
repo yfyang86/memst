@@ -408,3 +408,41 @@ STEPS=local LOCAL_LIMIT=10 LOCAL_FORM=chat-order LOCAL_MODEL=qwen3-14b LOCAL_SUF
 # then the best one, once, on the ninety:
 STEPS=local LOCAL_OFFSET=10 LOCAL_LIMIT=90 <the settings of the best> benchmarks/sag/run_mac.sh
 ```
+
+### The three ways on questions 0 to 9 (2026-12-31)
+
+`benchmarks/results/sag/mac/`, LM Studio, the chat model loaded with a
+context of 16,000 tokens.
+
+| | recall@10 | after round 1 | after one hop | all evidence | requests |
+|---|---|---|---|---|---|
+| BM25 alone | 43.33 | | | | |
+| Qwen3 14B, 25 passages a request | 48.33 | 46.67 | 50.83 | 3 of 10 | 139 |
+| Qwen3 14B, 5 a request | **68.33** | 50.00 | 56.67 | 4 of 10 | 659 |
+| Qwen3-Embedding 4B as judge | 60.83 | 51.67 | 69.17 | 4 of 10 | 98 |
+| Qwen3 14B, by order | not run | | | | |
+| Jev / `deepseek-flash`, same ten | 90.00 / 95.00 | | | | |
+
+- **Five passages a request** raises Qwen by twenty points. It still gives
+  only 0 or 1, but now a 1 to 37 of the 100 passages in the final lists
+  where it gave 12. We had written that this would help "somewhat" and
+  that the fault was strictness more than list length; the list length
+  was most of it.
+- **The embedding model** is ahead after one hop (69.17) and loses eight
+  points in the last round, where every passage is scored again against
+  the question with what was found. Its scores all lie between 0.7 and
+  0.9. We had expected it to be the best of the local ways; on these ten
+  it is second.
+- **By order** was not run: the form puts all hundred passages in one
+  request, over 16,000 tokens, and the server refused it. It needs the
+  model loaded with its full context (32,000).
+- Ten questions are few: eight points is the gold passages of one
+  question. The order of the two best is not established by this.
+
+By the rule written before these runs, the way with the best recall@10
+here goes to the test: **Qwen3 14B with five passages a request, once, on
+questions 10 to 99**. About 5,900 requests.
+
+```bash
+STEPS=local LOCAL_OFFSET=10 LOCAL_LIMIT=90 LOCAL_PER_REQUEST=5 LOCAL_MODEL=qwen3-14b LOCAL_SUFFIX=/no_think LOCAL_URL=... benchmarks/sag/run_mac.sh
+```
