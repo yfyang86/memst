@@ -1,0 +1,1 @@
+{"cost":0.0,"dataset":"2wikimultihopqa","failed":[],"input_tokens":105020579,"judge":"jev","output_tokens":6798611,"ran":1000,"replayed":3000,"replayed_cost":4.410864318000004,"requests":0,"stopped_by_budget":false}
