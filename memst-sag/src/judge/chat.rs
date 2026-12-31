@@ -10,6 +10,8 @@ use crate::index::Passage;
 use crate::search::{Evidence, Judge};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 /// How the model is asked.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -18,6 +20,44 @@ pub enum Form {
     Number,
     /// The needed passages, best first, all passages in one request.
     Order,
+}
+
+/// How the model is told to reply. Servers differ in what they accept: DeepSeek and OpenAI take
+/// `json_object`; LM Studio refuses it and takes `json_schema`; some take neither.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Reply {
+    /// `response_format: {"type": "json_object"}`. The default, and what the committed journals hold.
+    #[default]
+    JsonObject,
+    /// `response_format` with a schema that names every candidate, so the server can hold the
+    /// model to it.
+    JsonSchema,
+    /// No `response_format`: the instructions alone ask for JSON.
+    Text,
+}
+
+impl Reply {
+    /// `json-object`, `json-schema` or `text`.
+    pub fn named(name: &str) -> Result<Reply> {
+        match name {
+            "json-object" | "json_object" => Ok(Reply::JsonObject),
+            "json-schema" | "json_schema" => Ok(Reply::JsonSchema),
+            "text" | "none" => Ok(Reply::Text),
+            other => anyhow::bail!("unknown reply format {other}: json-object, json-schema or text"),
+        }
+    }
+}
+
+/// The JSON object in a model's reply: what a thinking model wrote in `<think>` is dropped, and
+/// what stands around the object (a code fence, a sentence) is ignored. `Null` if there is none.
+pub fn read_reply(text: &str) -> Value {
+    let mut rest = text;
+    while let Some(end) = rest.find("</think>") {
+        rest = &rest[end + "</think>".len()..];
+    }
+    let from = rest.find('{').unwrap_or(0);
+    let to = rest.rfind('}').map(|at| at + 1).unwrap_or(rest.len());
+    serde_json::from_str(&rest[from..to.max(from)]).unwrap_or(Value::Null)
 }
 
 /// A judge backed by a chat model behind the OpenAI-style interface.
@@ -30,12 +70,40 @@ pub struct Chat {
     form: Form,
     /// How many passages one request holds when a number is asked for each.
     pub per_request: usize,
+    reply: Reply,
+    /// Added to the end of the instructions, e.g. `/no_think` for a Qwen3 model.
+    suffix: String,
+    /// Replies that held no JSON object; their passages counted as not needed.
+    unread: Arc<AtomicUsize>,
 }
 
 impl Chat {
     /// A chat judge. `url` is the full address of the completions endpoint.
     pub fn new(service: Service, url: &str, model: &str, key: &str, form: Form) -> Chat {
-        Chat { service, url: url.to_string(), model: model.to_string(), key: key.to_string(), form, per_request: 25 }
+        Chat { service, url: url.to_string(), model: model.to_string(), key: key.to_string(), form, per_request: 25, reply: Reply::default(), suffix: String::new(), unread: Arc::default() }
+    }
+
+    /// Ask the server for this kind of reply.
+    pub fn with_reply(mut self, reply: Reply) -> Chat {
+        self.reply = reply;
+        self
+    }
+
+    /// Add text to the end of the instructions, such as `/no_think`.
+    pub fn with_suffix(mut self, suffix: &str) -> Chat {
+        self.suffix = suffix.to_string();
+        self
+    }
+
+    /// Count unreadable replies in `counter`, which copies of this judge share.
+    pub fn counting(mut self, counter: Arc<AtomicUsize>) -> Chat {
+        self.unread = counter;
+        self
+    }
+
+    /// How many replies held no JSON object.
+    pub fn unread(&self) -> usize {
+        self.unread.load(Ordering::Relaxed)
     }
 
     fn ask(&self, question: &str, candidates: &[&Passage], evidence: &[Evidence]) -> Result<Value> {
@@ -46,14 +114,34 @@ impl Chat {
             Form::Order => "Answer with one JSON object: {\"needed\": [<id>, ...]} listing only the candidates for which the first description holds, \
 the most certainly needed first. Leave out every candidate for which the second holds. The list may be empty.",
         };
-        let system = format!("You judge passages as evidence for a question.\n\n{CRITERION}\n\nFirst description (needed): {TRUE}\nSecond description (not needed): {FALSE}\n\n{wanted}");
+        let mut system = format!("You judge passages as evidence for a question.\n\n{CRITERION}\n\nFirst description (needed): {TRUE}\nSecond description (not needed): {FALSE}\n\n{wanted}");
+        if !self.suffix.is_empty() {
+            system.push_str(&self.suffix);
+        }
         let user = format!("state: {}\n\ncandidates: {}", state(question, evidence), serde_json::to_string(&listed)?);
-        let body = json!({"model": self.model, "temperature": 0, "response_format": {"type": "json_object"}, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]});
+        let mut body = json!({"model": self.model, "temperature": 0, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]});
+        match self.reply {
+            Reply::JsonObject => body["response_format"] = json!({"type": "json_object"}),
+            Reply::JsonSchema => {
+                let schema = match self.form {
+                    Form::Number => {
+                        let ids: Vec<String> = candidates.iter().map(|p| p.id.to_string()).collect();
+                        let each: serde_json::Map<String, Value> = ids.iter().map(|id| (id.clone(), json!({"type": "number"}))).collect();
+                        json!({"type": "object", "properties": {"scores": {"type": "object", "properties": each, "required": ids, "additionalProperties": false}}, "required": ["scores"], "additionalProperties": false})
+                    }
+                    Form::Order => json!({"type": "object", "properties": {"needed": {"type": "array", "items": {"type": "integer"}}}, "required": ["needed"], "additionalProperties": false}),
+                };
+                body["response_format"] = json!({"type": "json_schema", "json_schema": {"name": "judgment", "strict": true, "schema": schema}});
+            }
+            Reply::Text => {}
+        }
         let answer = self.service.post(&self.url, &self.key, &serde_json::to_string(&body)?)?;
         let text = answer["choices"][0]["message"]["content"].as_str().context("the chat model gave no text")?;
-        let from = text.find('{').unwrap_or(0);
-        let to = text.rfind('}').map(|at| at + 1).unwrap_or(text.len());
-        Ok(serde_json::from_str(&text[from..to.max(from)]).unwrap_or(Value::Null))
+        let read = read_reply(text);
+        if !read.is_object() {
+            self.unread.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(read)
     }
 }
 

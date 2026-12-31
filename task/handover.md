@@ -123,6 +123,16 @@ STEPS=memory LOCAL_MODEL=<model> benchmarks/sag/run_mac.sh            # task 4
 It ends with `PASS` when the replay gives the committed results; its
 header lists the settings. The commands below are what it runs.
 
+**State on 2026-12-31.** Tasks 0 and 1 are done on the Mac: the replay
+passes (86.27 and 97.67, identical first tens). Task 3 gave no result the
+first time: LM Studio refuses the `json_object` reply format the judge
+asked for. That is fixed (`LOCAL_REPLY`, default `json-schema` in the
+script; `LOCAL_SUFFIX=/no_think` for a Qwen3 model), and the criteria for
+the rerun are in `benchmarks/sag/README.md` under sprint 36. Rebuild
+first: `STEPS="build local" ...`. For an embedding model served by the
+same server there is a step `embed` (`EMBED_MODEL=...`), which repeats
+round 11 with it; it wants a "Round 17" written first.
+
 - [ ] **0. Build and test.**
   ```bash
   git checkout main && git pull

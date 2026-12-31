@@ -2,7 +2,7 @@
 //! the answer, and that the journal answers a second time without the network.
 #![cfg(feature = "judges")]
 
-use memst_sag::judge::{Chat, Decision, Form, Service};
+use memst_sag::judge::{read_reply, Reply, Chat, Decision, Form, Service};
 use memst_sag::{Builder, Config, Evidence, Index, Judge, Passage};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -148,4 +148,45 @@ fn a_chat_model_can_be_asked_for_numbers_or_for_an_order() {
     let mut order = Chat::new(Service::new(None).unwrap(), &url, "chat", "k", Form::Order);
     let scores = order.score("q", &passages, &evidence).unwrap();
     assert!(scores[1] == 1.0 && scores[0] < 1.0 && scores[0] >= 0.5 && scores[2] == 0.0 && scores[3] == 0.0, "{scores:?}");
+}
+
+/// A server run on one's own machine: it refuses `json_object`, takes a schema, and its model
+/// writes what it thought before its answer. What LM Studio with a Qwen3 model does.
+#[test]
+fn a_local_server_is_asked_with_a_schema_and_its_thinking_is_dropped() {
+    let index = world();
+    let passages: Vec<&Passage> = index.passages().iter().take(3).collect();
+    let evidence: Vec<Evidence> = Vec::new();
+    let (url, seen) = serve(|request| {
+        if request["response_format"]["type"] != "json_schema" {
+            return (400, json!({"error": "'response_format.type' must be 'json_schema' or 'text'"}));
+        }
+        let ids = request["response_format"]["json_schema"]["schema"]["properties"]["scores"]["required"].as_array().unwrap().clone();
+        let scores: serde_json::Map<String, Value> = ids.iter().map(|id| (id.as_str().unwrap().to_string(), json!(0.5))).collect();
+        (200, json!({"choices": [{"message": {"content": format!("<think>\nIs {{1}} needed? </think>\n\n{}", json!({"scores": scores}))}}]}))
+    });
+
+    // As first sent to LM Studio: refused, and the refusal is the error.
+    let mut plain = Chat::new(Service::new(None).unwrap(), &url, "qwen", "k", Form::Number);
+    let refused = plain.score("q", &passages, &evidence).unwrap_err();
+    assert!(format!("{refused:#}").contains("json_schema"), "{refused:#}");
+
+    let counter = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut judge = Chat::new(Service::new(None).unwrap(), &url, "qwen", "k", Form::Number).with_reply(Reply::JsonSchema).with_suffix("/no_think").counting(counter.clone());
+    assert_eq!(judge.score("q", &passages, &evidence).unwrap(), [0.5, 0.5, 0.5]);
+    assert_eq!(judge.unread(), 0);
+    let sent = seen.lock().unwrap().last().unwrap().clone();
+    assert!(sent["messages"][0]["content"].as_str().unwrap().ends_with("/no_think"));
+    // Every candidate is named in the schema, so the server can hold the model to all of them.
+    assert_eq!(sent["response_format"]["json_schema"]["schema"]["properties"]["scores"]["required"].as_array().unwrap().len(), 3);
+
+    // With no format asked for, the instructions alone ask for JSON; prose counts as unread.
+    let (url, seen) = serve(|_| (200, json!({"choices": [{"message": {"content": "<think>hm</think>I would say the first one."}}]})));
+    let mut text = Chat::new(Service::new(None).unwrap(), &url, "qwen", "k", Form::Number).with_reply(Reply::Text).counting(counter.clone());
+    assert_eq!(text.score("q", &passages, &evidence).unwrap(), [0.0, 0.0, 0.0]);
+    assert!(seen.lock().unwrap()[0].get("response_format").is_none());
+    assert_eq!(counter.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+    assert_eq!(read_reply("<think>{\"a\": 1}</think> ```json\n{\"needed\": [3]}\n```"), json!({"needed": [3]}));
+    assert!(Reply::named("yaml").is_err());
 }

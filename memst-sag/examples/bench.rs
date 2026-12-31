@@ -2,12 +2,12 @@
 //!
 //!     cargo run --release -p memst-sag --example bench -- <data dir> <dataset> <judge> <out.jsonl>
 //!         [--limit N] [--offset N] [--workers N] [--journal DIR] [--budget DOLLARS] [--offline] [--trace] [--enough] [--only even|odd] [--gate STOP,FLAG] [--follow N] [--terms L] [--pool B]
-//!         [--url URL --model NAME]
+//!         [--url URL --model NAME] [--reply json-object|json-schema|text] [--suffix TEXT]
 //!
 //! `<judge>` is `jev` (the hosted decision model), `chat-number` or `chat-order` (a chat model, by
 //! default `deepseek-flash` at api.deepseek.com). Keys are not read: a proxy puts them in. One line
 //! is written per question, and a question already in the file is not run again.
-use memst_sag::judge::{Chat, Decision, Form, Service};
+use memst_sag::judge::{Chat, Decision, Form, Reply, Service};
 use memst_sag::{Builder, Config, Index, Judge};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -76,11 +76,18 @@ fn main() -> anyhow::Result<()> {
     }
     let chat_url = option("--url").unwrap_or_else(|| "https://api.deepseek.com/chat/completions".into());
     let chat_model = option("--model").unwrap_or_else(|| "deepseek-flash".into());
+    let reply = Reply::named(&option("--reply").unwrap_or_else(|| "json-object".into()))?;
+    let suffix = option("--suffix").unwrap_or_default();
+    let unread = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let make = |service: Service| -> Box<dyn Judge> {
         match kind {
             "jev" => Box::new(Decision::jev(service, "proxy-injected")),
-            "chat-number" => Box::new(Chat::new(service, &chat_url, &chat_model, "proxy-injected", Form::Number)),
-            "chat-order" => Box::new(Chat::new(service, &chat_url, &chat_model, "proxy-injected", Form::Order)),
+            "chat-number" | "chat-order" => Box::new(
+                Chat::new(service, &chat_url, &chat_model, "proxy-injected", if kind == "chat-number" { Form::Number } else { Form::Order })
+                    .with_reply(reply)
+                    .with_suffix(&suffix)
+                    .counting(unread.clone()),
+            ),
             other => panic!("unknown judge: {other}"),
         }
     };
@@ -194,6 +201,6 @@ fn main() -> anyhow::Result<()> {
         }
     });
     let usage = service.usage();
-    println!("{}", json!({"dataset": name, "judge": kind, "ran": next.load(Ordering::SeqCst).min(todo.len()), "failed": *failed.lock().unwrap(), "requests": usage.requests, "replayed": usage.replayed, "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens, "cost": usage.cost, "replayed_cost": usage.replayed_cost, "stopped_by_budget": service.spent()}));
+    println!("{}", json!({"dataset": name, "judge": kind, "ran": next.load(Ordering::SeqCst).min(todo.len()), "failed": *failed.lock().unwrap(), "unread_replies": unread.load(Ordering::SeqCst), "requests": usage.requests, "replayed": usage.replayed, "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens, "cost": usage.cost, "replayed_cost": usage.replayed_cost, "stopped_by_budget": service.spent()}));
     Ok(())
 }

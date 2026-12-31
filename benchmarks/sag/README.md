@@ -305,3 +305,53 @@ All three criteria pass. `benchmarks/results/sag/sprint35/REPORT.md`.
 B1 passes on its threshold with an interval that includes zero; on 2Wiki
 the gain is clearer than we expected. It costs 120 more short judgments
 a question and about a third more money.
+
+## Sprint 36: a judge on one's own machine
+
+Every figure above with a judge uses a hosted model. This asks whether
+the search works with a model served on the user's machine.
+
+**The first run, 2026-12-31, on a Mac.** `run_mac.sh` with its default
+steps: MuSiQue 86.27 and 2WikiMultiHopQA 97.67 from the journal, no
+request made, every first ten the same as the committed runs
+(`benchmarks/results/sag/mac/*-replay.*`). So the search is the same
+program on macOS. The local judge (LM Studio, `qwen3-14b`) gave no
+result: the server refused every request, `'response_format.type' must be
+'json_schema' or 'text'`, because the chat judge always asked for
+`json_object`. No question was put to the model.
+
+**What changed.** A chat judge can be told how to reply
+(`--judge-reply json-object|json-schema|text`; `--reply` in the bench).
+With `json-schema` the schema names every candidate of the request, so a
+server that holds a model to a schema returns a score for each. What a
+model wrote in `<think>` is dropped before the reply is read, text can be
+added to the instructions (`--judge-suffix /no_think`), and replies that
+hold no JSON object are counted (`unread_replies`). The default is
+unchanged, so the committed journals replay as before. The script sends
+one small request first and stops with the server's message if it is
+refused.
+
+**Criteria, written before the run that uses them.** On the first hundred
+MuSiQue questions, with `chat-number`, `json-schema` and `/no_think`:
+
+- L1 (it works): no failed question, and under 5% of replies unread.
+- L2 (it helps): recall@10 at least ten points over BM25 alone on the
+  same questions (about 54, so 64).
+- L3 (how near): the difference to Jev's 87.17 and to `deepseek-flash`'s
+  86.33 on the same questions, with an interval. No threshold.
+
+What we expect: L1 and L2 pass; recall between 70 and 80, below
+`deepseek-flash`; minutes per question, not seconds. A score held to a
+schema may come out as 0 or 1 more often than a hosted model's, which
+would cost little while the order within a round holds.
+
+Ten questions first (`LOCAL_LIMIT=10`) say whether the setup works and how
+long a hundred will take; they are part of the hundred, not a separate
+result.
+
+```bash
+STEPS="build local" LOCAL_MODEL=qwen3-14b LOCAL_SUFFIX=/no_think LOCAL_LIMIT=10 \
+    LOCAL_URL=http://<host>:<port>/v1/chat/completions benchmarks/sag/run_mac.sh
+```
+
+**Results.** Not yet run.
