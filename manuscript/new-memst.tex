@@ -29,14 +29,14 @@
 \author{Yifan Yang\\
 \vspace{0.5em}
 \href{mailto:yfyang.86@hotmail.com}{\texttt{yfyang.86@hotmail.com}}}
-\date{Technical report, version 1.4.0, 30 December 2026}
+\date{Technical report, 1 January 2027 (software version 1.4.0 and later work on its main branch)}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
 \noindent
-The first paper on \memst\ described a versioned memory store for LLM agents and found that its knowledge graph did not answer questions better than the raw record, while a reader that works through retrieved evidence did. This report covers what was built and measured afterwards, in three parts. \textbf{(1) Memory in use.} On tests we did not write, an agent that searches \memst's transcripts through its tools went from 61.7\% to 85.0\% judged accuracy on sixty LongMemEval-S questions over four changes, each measured on the same questions; recording sessions outside the model's control turned out to be what makes memory hold what nobody decided to keep. \textbf{(2) Sessions that fit their window.} Folding finished work into summaries that point back to the originals lost nothing in any run, and at the prices of the model we used it did not pay. \textbf{(3) A multi-hop search with a judge.} We reimplemented SAG2, a retrieval method that uses BM25 pools and a model that judges each passage, in Rust, checked it step by step against the original, and reproduced its published recall (86.27 against 86.62 on MuSiQue; 97.67 against 97.42 on 2WikiMultiHopQA). We then asked what such a search can know about its own result. It can be told when to stop and when its result is probably incomplete, by asking the judge one more question; most of what it misses is missed between one passage and the next, not at the first step and not by the judge; and letting the judge choose the search terms recovers part of that. Every measurement had its pass criteria and our expectations committed to the repository before its first run, and we report where the expectations were wrong. Several results are negative.
+The first paper on \memst\ described a versioned memory store for LLM agents and found that its knowledge graph did not answer questions better than the raw record, while a reader that works through retrieved evidence did. This report covers what was built and measured afterwards, in three parts. \textbf{(1) Memory in use.} On tests we did not write, an agent that searches \memst's transcripts through its tools went from 61.7\% to 85.0\% judged accuracy on sixty LongMemEval-S questions over four changes, each measured on the same questions; recording sessions outside the model's control turned out to be what makes memory hold what nobody decided to keep. \textbf{(2) Sessions that fit their window.} Folding finished work into summaries that point back to the originals lost nothing in any run, and at the prices of the model we used it did not pay. \textbf{(3) A multi-hop search with a judge.} We reimplemented SAG2, a retrieval method that uses BM25 pools and a model that judges each passage, in Rust, checked it step by step against the original, and reproduced its published recall (86.27 against 86.62 on MuSiQue; 97.67 against 97.42 on 2WikiMultiHopQA). We then asked what such a search can know about its own result. It can be told when to stop and when its result is probably incomplete, by asking the judge one more question; most of what it misses is missed between one passage and the next, not at the first step and not by the judge; and letting the judge choose the search terms recovers part of that. Last, we ran the search with a judge on the user's own machine: a 14-billion-parameter general model reaches recall@10 of 62.6 on ninety unseen MuSiQue questions, 13.6 points over BM25 alone and 24.3 under the hosted judge, and only after it is shown five passages at a time. Every measurement had its pass criteria and our expectations committed to the repository before its first run, and we report where the expectations were wrong. Several results are negative.
 
 \vspace{2mm}
 \noindent\textbf{Code and results}: \url{https://github.com/yfyang86/memst}
@@ -47,12 +47,12 @@ The first paper on \memst\ described a versioned memory store for LLM agents and
 
 \memst\ is an open-source memory store for LLM agents: a content-addressed, versioned record of conversations, and a server that gives one user's memory to agents through the Model Context Protocol~\cite{mcpspec}. The first paper reported a like-for-like evaluation in which a knowledge graph built from the conversations did not beat retrieval over the raw turns, and argued that a memory system's value lies in what the record supports: versioning, provenance, correction, deletion, and control over what an agent may write into its own future context.
 
-That paper ended with open questions, and with a test of memory in use that every configuration passed, 140 runs of 140, which measures nothing. This report covers the nineteen development rounds since (sprints 17 to 35 in the repository's roadmap). Three questions organize it.
+That paper ended with open questions, and with a test of memory in use that every configuration passed, 140 runs of 140, which measures nothing. This report covers the twenty development rounds since (sprints 17 to 36 in the repository's roadmap). Three questions organize it.
 
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
 \item \emph{Does an agent with these tools answer questions about a long history, on tests we did not write?} (\cref{sec:inuse})
 \item \emph{Can a long session be kept inside its context window without losing what was in it, and does that save money?} (\cref{sec:fold})
-\item \emph{Can a search find what shares no word with the question, without embeddings, and can it know when it has failed?} (\cref{sec:sag})
+\item \emph{Can a search find what shares no word with the question, without embeddings, and can it know when it has failed? Does it work with a judge that runs on the user's machine?} (\cref{sec:sag})
 \end{enumerate}
 
 The third is the largest. It began from SAG2~\cite{sag2}, which reports multi-hop retrieval on a par with embedding-based systems using only BM25~\cite{robertson2009bm25} and a model that says of each passage whether it is needed, and from a design note that asked for more than SAG2 gives: a retrieval layer that records why it failed, and that can decline.
@@ -302,6 +302,44 @@ Share of what hops bring in that is needed & 0.30\% / 0.26\% & 0.35\% / 0.34\% \
 
 The three criteria pass. On MuSiQue the gain passes the threshold it was set at with an interval that includes zero; a fair statement is between no gain and three points, most likely one to two. On 2Wiki half of the broken bridges are mended. Two things temper it. More needed passages now reach the judge, and on MuSiQue it turns down more of them (43 against 32): part of what better terms bring in is lost at the next step. And the yield of a hop stays tiny either way: of about 200 passages the two hops bring in, well under one is needed. The judge pays for false bridges passage by passage, and choosing terms raises the yield by a sixth, not by a factor. It costs about a third more per question.
 
+\subsection{A judge on one's own machine}
+\label{sec:local}
+
+Everything above sends the passages it judges to a hosted model. That is a different promise from the rest of \memst, so the last question is whether the search works with a model the user serves. We tried it on a Mac with LM Studio, on the first hundred MuSiQue questions: questions 0 to 9 to choose how to ask, questions 10 to 99 to test the choice once. The criteria were committed before the run they apply to: no failed question and under 5\% of replies unreadable; ten points of recall@10 over BM25 alone; and the difference to the hosted judges, with no threshold.
+
+\paragraph{The same program.} Before any model was asked, the full MuSiQue and 2WikiMultiHopQA runs were replayed on the Mac from the journal: 86.27 and 97.67, no request made, and the first ten the same for every one of 2{,}000 questions as on the Linux machine that made the journal.
+
+\paragraph{What it took to ask.} The first run put no question to the model. The server refuses the reply format (\code{json\_object}) that hosted services accept, and takes a schema instead; with one that names every candidate of a request, no reply in over 6{,}600 was unreadable. The model, Qwen3 14B, thinks before it answers unless told not to, and a question makes over a dozen requests.
+
+\paragraph{Choosing, on ten questions.} Asked as the hosted chat model was, twenty-five passages to a request, Qwen reached 48.33 where BM25 alone gives 43.33 and Jev 90.00. It gave only 0 or 1, and a 1 to about one passage a question: the passage that looks like the answer, and not the ones that lead to it. With five passages to a request it reached 68.33. An embedding model (Qwen3-Embedding 4B) used as the judge, scoring a passage by its nearness to the question together with the best of what is found, reached 60.83; it was ahead after one hop (69.17) and lost eight points in the last round. Asking for an order could not be run: all hundred passages go in one request, which exceeded the context the model was loaded with. We had expected the embedding model to be the best of these and fewer passages to help ``somewhat''; on ten questions, where eight points is one question, the order of the two is not established, and the rule written beforehand sent the better figure to the test.
+
+% Source: benchmarks/sag/README.md, sprint 36; benchmarks/results/sag/mac/
+% musique-chat-number-qwen3-14b-per5.jsonl against sprint32/musique-jev.jsonl
+% and sprint32/musique-chat-number.jsonl, questions 10 to 99.
+\begin{table}[t]
+\centering
+\caption{A judge on the user's machine: Qwen3 14B, five passages a request, once on ninety MuSiQue questions nothing had been tried on. The hosted figures are from the journaled runs on the same ninety.}
+\label{tab:local}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & Recall@10 & Difference to Qwen (95\% interval) \\
+\midrule
+Qwen3 14B on the machine & \textbf{62.59} & \\
+\quad after the first round / after one hop & 58.89 / 63.24 & \\
+BM25 alone & 48.98 & $+13.61$ \ci{+6.85}{+20.28} \\
+\code{deepseek-flash}, hosted, 25 a request & 85.37 & $-22.78$ \ci{-28.33}{-17.41} \\
+Jev 1.13, hosted & 86.85 & $-24.26$ \ci{-30.74}{-18.06} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The test.} \Cref{tab:local} gives the ninety. The first two criteria pass: 5{,}866 requests with none failed and none unreadable, and 13.61 points over BM25 alone where ten were asked, with an interval that reaches below ten. The third says how far it is: twenty-four points under the hosted decision model, and twenty-three under a hosted chat model asked in the same form. Before the first run we had written 70 to 80; that was wrong.
+
+Two things in the rows say why. Nearly all of the gain is in the first round, where the model reorders the first pool (48.98 to 58.89); the two hops add under four points, where they add nineteen with Jev on the thousand, and for 20 of the 90 questions the final ten are worse than after the first round. And the model gives two values: of the 900 scores in the final lists, 578 are 0, 321 are 1 and one is 0.5. \Cref{sec:gate} found that the hosted judge's score is an order and not a probability; here there is not an order either among the passages accepted, so the hops follow whichever seed came first.
+
+A general model of this size, asked the way a hosted judge is asked, makes the search better than BM25 and is not a replacement for the hosted judge. Not tried: the embedding model for the order with the chat model only to accept or refuse; a model trained for the task (a reranker, or the open-weight decision models), which this server does not serve; a larger model.
+
 %==============================================================================
 \section{What Did Not Work}
 
@@ -316,14 +354,15 @@ Collected here because they are spread through the sections above, and because a
 \item The gate on conversations: five points lower, no saving.
 \item Hops on conversations: one question in sixty over the judge alone, at four times the cost.
 \item Forty search terms in place of twenty: no clear gain.
+\item A 14-billion-parameter model on the user's machine as the judge: thirteen points over BM25 and twenty-four under the hosted judge; asked with twenty-five passages at a time, five points over BM25 on ten questions.
 \end{itemize}
 
-Our expectations, written beforehand, were wrong about as often as they were right, and in both directions: the judge in memory did much better than we wrote, the gate in memory much worse.
+Our expectations, written beforehand, were wrong about as often as they were right, and in both directions: the judge in memory did much better than we wrote, the gate in memory and the local judge much worse.
 
 %==============================================================================
 \section{Limitations}
 
-\textbf{One hosted judge.} Every figure in \cref{sec:sag} with a judge uses Jev 1.13 through one provider, except one hundred questions with one chat model. No judge that runs on the user's machine was tried: a reranker and the open-weight decision models need a machine to host them. Until that is done, the search sends what it judges to a service, which is a different promise from the rest of \memst, and it is off unless turned on.
+\textbf{One hosted judge, and one local model.} Every figure in \cref{sec:sag} before \cref{sec:local} uses Jev 1.13 through one provider, except one hundred questions with one chat model. The local result is one general model of one size through one server, chosen on ten questions and tested on ninety; it says that this model falls well short, not that a local judge must. A reranker and the open-weight decision models were not tried. Until a local judge is shown to work, the search sends what it judges to a service, and it is off unless turned on. The judge was not run locally in memory (\cref{sec:inuse}).
 
 \textbf{Small tests of memory.} The memory results rest on sixty questions, one agent model, one grader and one run per setting. A difference of one or two questions between settings is not a finding; the gains over keyword search are, and the ordering among embeddings, the judge and the hops is not established.
 
@@ -345,11 +384,12 @@ The repository holds, for every table: the result files, the criteria as committ
   cargo run --release -p memst-sag --example bench -- \
       <data> musique jev out.jsonl --journal <dir> --offline
 \end{verbatim}
-replays the full MuSiQue run with no key and no request, and gives the same rows. The port is compared with SAG2's own code by \code{reference.py} in \code{benchmarks/sag/} and by the example \code{parity.rs} of the crate. The reports are:
+replays the full MuSiQue run with no key and no request, and gives the same rows. The script \code{run\_mac.sh} in \code{benchmarks/sag/} does this on another machine from a clean checkout, compares the rows with the committed ones, and runs a judge served on that machine. The port is compared with SAG2's own code by \code{reference.py} in \code{benchmarks/sag/} and by the example \code{parity.rs} of the crate. The reports are:
 \begin{itemize}[leftmargin=*, itemsep=1pt]
 \item \code{benchmarks/sessions/README.md}, rounds 6 to 15, for \cref{sec:inuse};
 \item \code{benchmarks/results/folding/REPORT.md} for \cref{sec:fold};
-\item \code{REPORT.md} in \code{sprint31}, \code{sprint32}, \code{sprint34} and \code{sprint35} under \code{benchmarks/results/sag/}, for \cref{sec:sag}.
+\item \code{REPORT.md} in \code{sprint31}, \code{sprint32}, \code{sprint34} and \code{sprint35} under \code{benchmarks/results/sag/}, for \cref{sec:sag};
+\item sprint 36 in \code{benchmarks/sag/README.md}, with the rows in the folder \code{mac} beside the others, for \cref{sec:local}.
 \end{itemize}
 
 \paragraph{Acknowledgements.} The search is SAG2's, by the Zleap team, and the folding is Penro Loop's, by Xiangjin Xie; both are reimplemented here from their papers and code, with attribution in the repository's \code{NOTICE}. The faults are ours.
