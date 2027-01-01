@@ -446,3 +446,55 @@ questions 10 to 99**. About 5,900 requests.
 ```bash
 STEPS=local LOCAL_OFFSET=10 LOCAL_LIMIT=90 LOCAL_PER_REQUEST=5 LOCAL_MODEL=qwen3-14b LOCAL_SUFFIX=/no_think LOCAL_URL=... benchmarks/sag/run_mac.sh
 ```
+
+### The test: questions 10 to 99 (2027-01-01)
+
+Qwen3 14B with five passages a request, `/no_think`, `json-schema`, once,
+on the ninety questions nothing had been tried on
+(`benchmarks/results/sag/mac/musique-chat-number-qwen3-14b-per5.*`;
+5,866 requests, 14.6 million tokens in, 0.27 million out).
+
+| | recall@10 | difference to Qwen (95% interval) |
+|---|---|---|
+| Qwen3 14B, 5 a request | **62.59** | |
+| BM25 alone | 48.98 | +13.61 (+6.85 to +20.28) |
+| `deepseek-flash`, 25 a request | 85.37 | −22.78 (−28.33 to −17.41) |
+| Jev 1.13 | 86.85 | −24.26 (−30.74 to −18.06) |
+
+After the first round 58.89, after one hop 63.24, at the end 62.59; all
+evidence in the first ten for 37.8% of the questions.
+
+- **L1 (it works): passes.** No failed question and no unread reply in
+  5,866 requests.
+- **L2 (it helps): passes** by the figure, 13.61 points over BM25 alone
+  where ten were asked. The interval reaches below ten, so "about ten to
+  fifteen points" is what the ninety support, not the threshold with
+  room to spare. (We wrote "about 54" for BM25 on these questions from
+  the figure for all thousand; on the first hundred it is 48.42. The
+  criterion was stated as a difference and is judged as one.)
+- **L3 (how near): far.** Twenty-four points under the hosted decision
+  model and twenty-three under a hosted chat model asked in the same
+  form. The expectation written before the very first run, 70 to 80, was
+  wrong; the one written before this test, that nothing local comes
+  within ten points of Jev, holds.
+
+What the ninety say about why:
+
+- Nearly all of Qwen's gain is in the first round: it reorders the first
+  pool (48.98 to 58.89) and the hops add under four points, where they
+  add nineteen for Jev on the thousand. For 20 of the 90 questions the
+  final ten are worse than after the first round, for 26 better.
+- It still gives 0 or 1: of the 900 scores in the final lists, 578 are
+  0, 321 are 1 and one is 0.5. A judge with two values cannot order the
+  seeds it accepts, and the hops follow whichever came first.
+- The ten fitting questions gave 68.33 and the ninety 62.59: the choice
+  on ten questions flattered it a little, as a choice does.
+
+**Where this leaves a judge on one's own machine.** A 14-billion-parameter
+general model, asked the way a hosted one is, makes the search better
+than BM25 and much worse than a hosted judge, at about 65 requests a
+question. It is not a replacement. What was not tried, in the order we
+would try it: the embedding model for the order with Qwen only to accept
+or refuse (each does the half it can); a model trained for this (a
+reranker, or the open-weight decision models), which LM Studio does not
+serve; a larger local model.
