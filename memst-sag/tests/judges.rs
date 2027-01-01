@@ -190,3 +190,35 @@ fn a_local_server_is_asked_with_a_schema_and_its_thinking_is_dropped() {
     assert_eq!(read_reply("<think>{\"a\": 1}</think> ```json\n{\"needed\": [3]}\n```"), json!({"needed": [3]}));
     assert!(Reply::named("yaml").is_err());
 }
+
+/// An embedding model as judge: passages are embedded once, the question with what is found each
+/// time, and the score is their nearness.
+#[test]
+fn an_embedding_model_ranks_by_nearness_and_embeds_a_passage_once() {
+    let index = world();
+    let passages: Vec<&Passage> = index.passages().iter().take(3).collect();
+    // A vector with one axis for "keller" and one for "bremen": enough to tell the texts apart.
+    let (url, seen) = serve(|request| {
+        let data: Vec<Value> = request["input"].as_array().unwrap().iter().enumerate().map(|(i, text)| {
+            let text = text.as_str().unwrap().to_lowercase();
+            json!({"index": i, "embedding": [text.matches("keller").count() as f64 + 0.01, text.matches("bremen").count() as f64, 0.1]})
+        }).collect();
+        (200, json!({"data": data}))
+    });
+    let mut judge = memst_sag::judge::Embedding::new(Service::new(None).unwrap(), &url, "emb", "k");
+    let first = judge.score("Where was Keller born?", &passages, &[]).unwrap();
+    let keller = passages.iter().position(|p| p.title == "Maria Keller").unwrap();
+    // Passages that name Keller are near the question; one that does not is far.
+    let apart = passages.iter().position(|p| !format!("{} {}", p.title, p.content).to_lowercase().contains("keller")).unwrap();
+    assert!(first[keller] > 0.9 && first[apart] < first[keller] - 0.2, "{first:?}");
+    assert!(first.iter().all(|s| (0.0..=1.0).contains(s)));
+    assert_eq!(seen.lock().unwrap().len(), 2, "one request for the passages, one for the question");
+    assert!(seen.lock().unwrap()[1]["input"][0].as_str().unwrap().starts_with("Instruct: "));
+
+    // A copy shares the passage vectors: only the question is embedded again, with what was found.
+    let mut copy = judge.clone();
+    let evidence = [Evidence { passage: passages[keller], earlier: Some(0.9) }];
+    copy.score("Where was Keller born?", &passages, &evidence).unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 3);
+    assert!(seen.lock().unwrap()[2]["input"][0].as_str().unwrap().contains("\nFound: Maria Keller."));
+}

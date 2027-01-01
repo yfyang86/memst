@@ -11,11 +11,13 @@
 //! No key is read here. A key is given by the caller, or put in by a proxy on the way out.
 
 mod chat;
+mod embedding;
 mod decision;
 mod service;
 
 pub use chat::{read_reply, Chat, Form, Reply};
 pub use decision::Decision;
+pub use embedding::Embedding;
 pub use service::{Service, Usage};
 
 use crate::index::Passage;

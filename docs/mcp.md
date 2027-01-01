@@ -357,8 +357,9 @@ first three are still given. The method is SAG2's (`memst-sag`, see
 |---|---|
 | `--search plain\|hops` (`MEMST_SEARCH`) | `plain` is the default: keyword, and meaning with an embedder |
 | `--judge jev\|chat-number\|chat-order` (`MEMST_JUDGE`) | `jev` is the hosted decision model SAG2 was measured with, at OpenRouter; the chat forms ask any chat model for a number per entry, or for an order |
-| `--judge-url`, `--judge-model` | where the judge is, if not the default for its kind |
+| `--judge-url`, `--judge-model` | where the judge is, if not the default for its kind. `--judge embed` (an embedding model that orders by nearness of meaning; not yet measured) needs both |
 | `--judge-reply` (`MEMST_JUDGE_REPLY`) | how a chat judge is told to reply: `json-object` (default; DeepSeek, OpenAI), `json-schema` (LM Studio and other servers for local models, which refuse `json-object`) or `text` |
+| `--judge-per-request` (`MEMST_JUDGE_PER_REQUEST`) | how many passages a chat judge is shown in one request when it gives a number for each (default 25) |
 | `--judge-suffix` (`MEMST_JUDGE_SUFFIX`) | text added to a chat judge's instructions, e.g. `/no_think` for a Qwen3 model |
 | `--search-hops 0\|1\|2` (`MEMST_SEARCH_HOPS`) | at 0 the judge only chooses among what the words found |
 | `--search-gate` (`MEMST_SEARCH_GATE`) | after each round, ask the judge whether what was found is enough: stop if so, and say in the reply when the search ended without |

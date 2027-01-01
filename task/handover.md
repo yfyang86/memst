@@ -123,6 +123,12 @@ STEPS=memory LOCAL_MODEL=<model> benchmarks/sag/run_mac.sh            # task 4
 It ends with `PASS` when the replay gives the committed results; its
 header lists the settings. The commands below are what it runs.
 
+**State on 2027-01-01.** Task 3 is done: Qwen3 14B through LM Studio,
+five passages a request, gives 62.59 on ninety unseen MuSiQue questions
+against 48.98 for BM25 alone and 86.85 for Jev. It helps and is far from
+a hosted judge; see sprint 36 in `benchmarks/sag/README.md`. Task 4
+(memory with that judge) was not run.
+
 **State on 2026-12-31.** Tasks 0 and 1 are done on the Mac: the replay
 passes (86.27 and 97.67, identical first tens). Task 3 gave no result the
 first time: LM Studio refuses the `json_object` reply format the judge

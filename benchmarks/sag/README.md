@@ -354,4 +354,147 @@ STEPS="build local" LOCAL_MODEL=qwen3-14b LOCAL_SUFFIX=/no_think LOCAL_LIMIT=10 
     LOCAL_URL=http://<host>:<port>/v1/chat/completions benchmarks/sag/run_mac.sh
 ```
 
-**Results.** Not yet run.
+**Results: ten questions, 2026-12-31** (LM Studio, `qwen3-14b`,
+`/no_think`, `json-schema`;
+`benchmarks/results/sag/mac/musique-chat-number-qwen3-14b.*`). The hundred
+were not run, so L1 to L3 are not decided; what the ten show:
+
+| | Qwen3 14B | BM25 alone | Jev, same ten |
+|---|---|---|---|
+| recall@10 | 48.33 | 43.33 | 90.00 |
+| after the first round | 46.67 | | 60.00 |
+
+It works as a setup: no failed question, no unread reply, 139 requests,
+about 5,100 tokens in and 206 out per request. It does not work as a
+judge. Of the 100 scores in the ten final lists, 88 are 0 and 12 are 1,
+and nothing lies between: on seven questions exactly one passage has a 1,
+on two none has. `deepseek-flash` on the same ten gives a 1 to two to four
+passages a question. Qwen marks the passage that looks like the answer and
+turns down the ones that lead to it, and with every other score at 0 the
+order of the rest is the order they arrived in. On three questions the
+hops made the result worse than the first round. Our expectation (70 to
+80) was wrong by a wide margin.
+
+### Two more ways to ask, and how they will be tested
+
+1. **Fewer passages a request** (`--per-request`, `LOCAL_PER_REQUEST`).
+   Twenty-five passages in one list is much for a small model. With 5, a
+   question is about 66 requests of 1,200 tokens.
+2. **An embedding model as the judge** (`embed`): the score of a passage
+   is how near its vector is to that of the question with the three best
+   passages found so far. It is an order by meaning and not a judgment,
+   and it is fast: each passage is embedded once.
+
+Also to try at no new code: `LOCAL_FORM=chat-order`, which asks only for
+the needed passages in order.
+
+The ten questions above have been seen, so they are where to choose:
+run each way on questions 0 to 9. The one with the best recall@10 there
+(an embedding judge wins a tie, being cheaper) is then run **once** on
+questions 10 to 99, which nothing has been tried on, and L2 and L3 are
+decided there: ten points over BM25 alone on those ninety, and the
+difference to Jev on them with an interval.
+
+What we expect now: fewer passages a request helps Qwen somewhat, since
+the fault looks like strictness more than list length; the embedding
+judge does best of the local ways and passes L2, at 65 to 75; nothing
+local comes within ten points of Jev.
+
+```bash
+# on questions 0 to 9, each way (the script prints Jev and BM25 on the same questions):
+STEPS="build local" LOCAL_LIMIT=10 LOCAL_FORM=embed EMBED_MODEL=text-embedding-qwen3-emb-4b LOCAL_URL=... benchmarks/sag/run_mac.sh
+STEPS=local LOCAL_LIMIT=10 LOCAL_PER_REQUEST=5 LOCAL_MODEL=qwen3-14b LOCAL_SUFFIX=/no_think LOCAL_URL=... benchmarks/sag/run_mac.sh
+STEPS=local LOCAL_LIMIT=10 LOCAL_FORM=chat-order LOCAL_MODEL=qwen3-14b LOCAL_SUFFIX=/no_think LOCAL_URL=... benchmarks/sag/run_mac.sh
+# then the best one, once, on the ninety:
+STEPS=local LOCAL_OFFSET=10 LOCAL_LIMIT=90 <the settings of the best> benchmarks/sag/run_mac.sh
+```
+
+### The three ways on questions 0 to 9 (2026-12-31)
+
+`benchmarks/results/sag/mac/`, LM Studio, the chat model loaded with a
+context of 16,000 tokens.
+
+| | recall@10 | after round 1 | after one hop | all evidence | requests |
+|---|---|---|---|---|---|
+| BM25 alone | 43.33 | | | | |
+| Qwen3 14B, 25 passages a request | 48.33 | 46.67 | 50.83 | 3 of 10 | 139 |
+| Qwen3 14B, 5 a request | **68.33** | 50.00 | 56.67 | 4 of 10 | 659 |
+| Qwen3-Embedding 4B as judge | 60.83 | 51.67 | 69.17 | 4 of 10 | 98 |
+| Qwen3 14B, by order | not run | | | | |
+| Jev / `deepseek-flash`, same ten | 90.00 / 95.00 | | | | |
+
+- **Five passages a request** raises Qwen by twenty points. It still gives
+  only 0 or 1, but now a 1 to 37 of the 100 passages in the final lists
+  where it gave 12. We had written that this would help "somewhat" and
+  that the fault was strictness more than list length; the list length
+  was most of it.
+- **The embedding model** is ahead after one hop (69.17) and loses eight
+  points in the last round, where every passage is scored again against
+  the question with what was found. Its scores all lie between 0.7 and
+  0.9. We had expected it to be the best of the local ways; on these ten
+  it is second.
+- **By order** was not run: the form puts all hundred passages in one
+  request, over 16,000 tokens, and the server refused it. It needs the
+  model loaded with its full context (32,000).
+- Ten questions are few: eight points is the gold passages of one
+  question. The order of the two best is not established by this.
+
+By the rule written before these runs, the way with the best recall@10
+here goes to the test: **Qwen3 14B with five passages a request, once, on
+questions 10 to 99**. About 5,900 requests.
+
+```bash
+STEPS=local LOCAL_OFFSET=10 LOCAL_LIMIT=90 LOCAL_PER_REQUEST=5 LOCAL_MODEL=qwen3-14b LOCAL_SUFFIX=/no_think LOCAL_URL=... benchmarks/sag/run_mac.sh
+```
+
+### The test: questions 10 to 99 (2027-01-01)
+
+Qwen3 14B with five passages a request, `/no_think`, `json-schema`, once,
+on the ninety questions nothing had been tried on
+(`benchmarks/results/sag/mac/musique-chat-number-qwen3-14b-per5.*`;
+5,866 requests, 14.6 million tokens in, 0.27 million out).
+
+| | recall@10 | difference to Qwen (95% interval) |
+|---|---|---|
+| Qwen3 14B, 5 a request | **62.59** | |
+| BM25 alone | 48.98 | +13.61 (+6.85 to +20.28) |
+| `deepseek-flash`, 25 a request | 85.37 | −22.78 (−28.33 to −17.41) |
+| Jev 1.13 | 86.85 | −24.26 (−30.74 to −18.06) |
+
+After the first round 58.89, after one hop 63.24, at the end 62.59; all
+evidence in the first ten for 37.8% of the questions.
+
+- **L1 (it works): passes.** No failed question and no unread reply in
+  5,866 requests.
+- **L2 (it helps): passes** by the figure, 13.61 points over BM25 alone
+  where ten were asked. The interval reaches below ten, so "about ten to
+  fifteen points" is what the ninety support, not the threshold with
+  room to spare. (We wrote "about 54" for BM25 on these questions from
+  the figure for all thousand; on the first hundred it is 48.42. The
+  criterion was stated as a difference and is judged as one.)
+- **L3 (how near): far.** Twenty-four points under the hosted decision
+  model and twenty-three under a hosted chat model asked in the same
+  form. The expectation written before the very first run, 70 to 80, was
+  wrong; the one written before this test, that nothing local comes
+  within ten points of Jev, holds.
+
+What the ninety say about why:
+
+- Nearly all of Qwen's gain is in the first round: it reorders the first
+  pool (48.98 to 58.89) and the hops add under four points, where they
+  add nineteen for Jev on the thousand. For 20 of the 90 questions the
+  final ten are worse than after the first round, for 26 better.
+- It still gives 0 or 1: of the 900 scores in the final lists, 578 are
+  0, 321 are 1 and one is 0.5. A judge with two values cannot order the
+  seeds it accepts, and the hops follow whichever came first.
+- The ten fitting questions gave 68.33 and the ninety 62.59: the choice
+  on ten questions flattered it a little, as a choice does.
+
+**Where this leaves a judge on one's own machine.** A 14-billion-parameter
+general model, asked the way a hosted one is, makes the search better
+than BM25 and much worse than a hosted judge, at about 65 requests a
+question. It is not a replacement. What was not tried, in the order we
+would try it: the embedding model for the order with Qwen only to accept
+or refuse (each does the half it can); a model trained for this (a
+reranker, or the open-weight decision models), which LM Studio does not
+serve; a larger local model.
