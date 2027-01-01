@@ -1,1 +1,1 @@
-{"cost":0.0,"dataset":"musique","failed":[],"input_tokens":1544088,"judge":"chat-number","output_tokens":30270,"ran":10,"replayed":0,"replayed_cost":0.0,"requests":659,"stopped_by_budget":false,"unread_replies":0}
+{"cost":0.0,"dataset":"musique","failed":[],"input_tokens":14590950,"judge":"chat-number","output_tokens":269224,"ran":90,"replayed":0,"replayed_cost":0.0,"requests":5866,"stopped_by_budget":false,"unread_replies":0}
